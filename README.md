@@ -30,11 +30,11 @@
 
 proxmox-mcp is an open-source [Model Context Protocol](https://modelcontextprotocol.io) server for [Proxmox VE](https://www.proxmox.com/en/proxmox-virtual-environment/overview), the open-source virtualization platform. It gives an AI client (Claude Desktop, Claude Code, OpenClaw, Codex CLI, or any MCP host) a structured, gated interface to a Proxmox cluster: inventory VMs and LXC containers, inspect node and storage status, read RRD metrics, trace tasks, manage snapshots and backups, run gated reads and shell commands inside guests, and provision, clone, or destroy resources, all over Proxmox API-token auth.
 
-It is built for homelab and virtualization operators who want to point an agent at their cluster without handing it a root shell. The differentiator is the write-safety model: 96 tools split across four tiers, where reads need nothing, safe writes need `confirm: true`, and destructive operations need `confirm: true` + `destructive: true` + a process-level `PROXMOX_ENABLE_DESTRUCTIVE=1` env flag. A hallucinated or careless tool call fails closed, before any HTTP traffic reaches Proxmox.
+It is built for homelab and virtualization operators who want to point an agent at their cluster without handing it a root shell. The differentiator is the write-safety model: 97 tools split across four tiers, where reads need nothing, safe writes need `confirm: true`, and destructive operations need `confirm: true` + `destructive: true` + a process-level `PROXMOX_ENABLE_DESTRUCTIVE=1` env flag. A hallucinated or careless tool call fails closed, before any HTTP traffic reaches Proxmox.
 
 ## Proof
 
-A real MCP client config. Drop this into Claude Desktop (`claude_desktop_config.json`) and the 96 tools appear in the client. Reads work immediately; the destructive env gate stays off until you opt in.
+A real MCP client config. Drop this into Claude Desktop (`claude_desktop_config.json`) and the 97 tools appear in the client. Reads work immediately; the destructive env gate stays off until you opt in.
 
 ```json
 {
@@ -53,7 +53,7 @@ A real MCP client config. Drop this into Claude Desktop (`claude_desktop_config.
 }
 ```
 
-### Tool list (96 tools, verified against source)
+### Tool list (97 tools: 44 Tier-1 read, 44 Tier-2 including 4 gated guest reads, and 9 Tier-3; verified against source)
 
 Tier markers below are authoritative: each tool's gate is enforced in code (`src/gates.ts` + per-tool schema), and `WriteGateError` fires before any HTTP call when a gate is unmet.
 
@@ -91,6 +91,7 @@ Generated from [`docs/assets/workflows/proxmox-safety.json`](docs/assets/workflo
 | `proxmox_get_firewall_options` | 1 read | Firewall enable state + default policy at a scope. |
 | `proxmox_list_storage_config` | 1 read | Datacenter storage definitions (id/type/content/nodes). |
 | `proxmox_list_backup_jobs` | 1 read | Scheduled vzdump backup jobs. |
+| `proxmox_list_unprotected_guests` | 1 read | Guests Proxmox reports not covered by any backup job; disabled jobs still count as coverage. Results include only guests the token holds `VM.Audit` on. |
 | `proxmox_list_users` | 1 read | Access users (userid, realm, enabled state). |
 | `proxmox_list_roles` | 1 read | Roles and their privileges. |
 | `proxmox_list_acl` | 1 read | ACL entries: who holds which role on which path. |
@@ -126,7 +127,6 @@ Generated from [`docs/assets/workflows/proxmox-safety.json`](docs/assets/workflo
 | `proxmox_update_vm_config` | 2 safe-write | Edit an existing QEMU VM config (cores/memory/net/etc, `PUT .../qemu/{vmid}/config`). Requires `confirm: true`. |
 | `proxmox_update_container_config` | 2 safe-write | Edit an existing LXC config (cores/memory/hostname/etc, `PUT .../lxc/{vmid}/config`). Requires `confirm: true`. |
 | `proxmox_resize_disk` | 2 safe-write | Grow a VM or container disk (`PUT .../{type}/{vmid}/resize`). Grow-only. Requires `confirm: true`. |
-| `proxmox_restore_backup` | 2 safe-write | Restore a vzdump/PBS archive into a VMID. Overwriting an existing VMID escalates to the destructive gate. Requires `confirm: true`. |
 | `proxmox_migrate_resource` | 2 safe-write | Migrate a VM or container to another node (`POST .../migrate`). Requires `confirm: true`. |
 | `proxmox_suspend_resource` | 2 safe-write | Suspend/pause a running guest (QEMU can hibernate to disk). Requires `confirm: true`. |
 | `proxmox_resume_resource` | 2 safe-write | Resume a suspended guest. Requires `confirm: true`. |
@@ -159,15 +159,16 @@ Generated from [`docs/assets/workflows/proxmox-safety.json`](docs/assets/workflo
 | `proxmox_delete_volume` | 3 destructive | Permanently delete a storage volume (backup, ISO, template, disk image). |
 | `proxmox_node_power` | 3 destructive | Reboot or shut down an entire node, taking down every guest on it. |
 | `proxmox_delete_storage` | 3 destructive | Remove a storage definition from the datacenter config. |
+| `proxmox_restore_backup` | 3 destructive | Restore a vzdump/PBS archive into a VMID. Overwriting an existing VMID wipes its disks and requires the destructive gate. |
 
-**Reads (43):** open; no flags required.
+**Reads (44):** open; no flags required.
 **Gated guest reads (4):** guest file/path/directory/service inspection tools require `confirm: true` because they expose in-guest state through host-backed SSH.
-**Safe writes (41):** require `confirm: true`. The schema documents the gate on every tool. `WriteGateError` fires before any HTTP call.
-**Destructive (8):** require `confirm: true` + `destructive: true` + env `PROXMOX_ENABLE_DESTRUCTIVE=1`. All three gates must be satisfied; if any one is missing the tool throws `WriteGateError` before resolving the resource.
+**Safe writes (40):** require `confirm: true`. The schema documents the gate on every tool. `WriteGateError` fires before any HTTP call.
+**Destructive (9):** require `confirm: true` + `destructive: true` + env `PROXMOX_ENABLE_DESTRUCTIVE=1`. All three gates must be satisfied; if any one is missing the tool throws `WriteGateError` before resolving the resource.
 
 **MCP annotations.** `tools/list` reports `readOnlyHint`, `destructiveHint` and `openWorldHint` on every tool (`true` only for `proxmox_download_url`, which fetches from a host outside the cluster, and `proxmox_exec`, whose shell command can contact any host), plus `idempotentHint` where it applies, so clients that ask a person before running a tool can do so. The annotations follow the tier with these refinements: the four gated guest reads report `readOnlyHint: true`, and the safe-write tools that execute commands, write files, stop or reset workloads, or change credentials, permissions, firewall or storage placement report `destructiveHint: true` even though their gate stays `confirm: true`. The gate arguments a call must carry are unchanged; the hint only changes how a client presents the call. The full list lives in `src/registry.ts`.
 
-> Eight tools are destructive and can delete, hard-stop, or power off resources: `proxmox_destroy_resource`, `proxmox_cleanup_smoke_resources`, `proxmox_rollback_snapshot`, `proxmox_delete_snapshot`, `proxmox_force_stop_resource`, `proxmox_delete_volume`, `proxmox_node_power`, and `proxmox_delete_storage`. They are gated behind the `PROXMOX_ENABLE_DESTRUCTIVE=1` process env flag and stay inert until you set it. See [SECURITY.md](SECURITY.md) and the [Safety](#safety) section.
+> Nine tools use the destructive gate and can delete, overwrite guest disks, hard-stop, or power off resources: `proxmox_destroy_resource`, `proxmox_cleanup_smoke_resources`, `proxmox_rollback_snapshot`, `proxmox_delete_snapshot`, `proxmox_force_stop_resource`, `proxmox_delete_volume`, `proxmox_node_power`, `proxmox_delete_storage`, and `proxmox_restore_backup`. Overwriting an existing VMID with `proxmox_restore_backup` wipes its disks. These tools are gated behind the `PROXMOX_ENABLE_DESTRUCTIVE=1` process env flag. See [SECURITY.md](SECURITY.md) and the [Safety](#safety) section.
 
 ## Quickstart
 
@@ -219,7 +220,7 @@ PROXMOX_REQUEST_TIMEOUT_MS=30000
 # Accepts true/1/yes (case-insensitive). Defaults to false.
 PROXMOX_TLS_INSECURE=false
 
-# Optional (experimental): load tools on demand instead of listing all 96.
+# Optional (experimental): load tools on demand instead of listing all 97.
 # Accepts true/1/yes (case-insensitive). Defaults to false. See "Deferred tool loading".
 PROXMOX_DEFERRED_TOOLS=false
 ```
@@ -232,7 +233,7 @@ Trailing slashes on `PROXMOX_URL` are stripped. The token secret is registered w
 
 ### Deferred tool loading (experimental)
 
-96 tool schemas cost roughly 17k tokens of context in every request, whether or not the agent needs a single one of them. Set `PROXMOX_DEFERRED_TOOLS=1` and the server instead starts with one tool, `proxmox_search_tools`. The agent describes its task, gets back matching tool descriptors, and those tools are added to that connection's tool list; the server emits `notifications/tools/list_changed`, the client re-reads the list, and the agent calls the tool it wants with its own real schema. Measured on a live connection, the visible `tools/list` payload drops from 68,495 bytes to 1,400, a 98% reduction.
+97 tool schemas cost roughly 17k tokens of context in every request, whether or not the agent needs a single one of them. Set `PROXMOX_DEFERRED_TOOLS=1` and the server instead starts with one tool, `proxmox_search_tools`. The agent describes its task, gets back matching tool descriptors, and those tools are added to that connection's tool list; the server emits `notifications/tools/list_changed`, the client re-reads the list, and the agent calls the tool it wants with its own real schema. Measured on a live connection, the visible `tools/list` payload drops from 68,495 bytes to 1,400, a 98% reduction.
 
 Requirements and caveats:
 
@@ -490,7 +491,7 @@ This MCP uses a three-tier write-gating model. The tier is enforced in code, not
 
 ### Destructive operations env gate
 
-Tier 3 destructive tools (`proxmox_destroy_resource`, `proxmox_cleanup_smoke_resources`, `proxmox_rollback_snapshot`, `proxmox_delete_snapshot`, `proxmox_force_stop_resource`, `proxmox_delete_volume`, `proxmox_node_power`, `proxmox_delete_storage`) require an additional safety gate beyond the per-tool `confirm: true` + `destructive: true` args: the env var `PROXMOX_ENABLE_DESTRUCTIVE=1` must be set on the MCP process. Without it, the tools throw `WriteGateError` before any HTTP call is made. `proxmox_cleanup_smoke_resources` defaults to `dry_run: true`, which previews targets without the destructive env gate.
+Tier 3 destructive tools (`proxmox_destroy_resource`, `proxmox_cleanup_smoke_resources`, `proxmox_rollback_snapshot`, `proxmox_delete_snapshot`, `proxmox_force_stop_resource`, `proxmox_delete_volume`, `proxmox_node_power`, `proxmox_delete_storage`, and `proxmox_restore_backup` when it overwrites an existing VMID) require an additional safety gate beyond the per-tool `confirm: true` + `destructive: true` args: the env var `PROXMOX_ENABLE_DESTRUCTIVE=1` must be set on the MCP process. Without it, the tools throw `WriteGateError` before any HTTP call is made. `proxmox_cleanup_smoke_resources` defaults to `dry_run: true`, which previews targets without the destructive env gate.
 
 This is intentional: destructive ops are rare. The env flag is a coarse "I am actively doing smoke-test cycles" toggle. Leave it unset day to day; flip it only when actively destroying resources is part of the workflow.
 

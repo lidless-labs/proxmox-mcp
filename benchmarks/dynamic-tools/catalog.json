@@ -244,6 +244,10 @@
     "description": "List API tokens for a user (GET /access/users/{userid}/token). Secrets are never returned by Proxmox after creation. Tier-1 read."
   },
   {
+    "name": "proxmox_list_unprotected_guests",
+    "description": "List guests Proxmox reports not covered by any backup job; disabled jobs still count as coverage (GET /cluster/backup-info/not-backed-up). Proxmox resolves all, vmid, pool, and exclude selectors. Results include only guests the token holds VM.Audit on. Requires Sys.Audit on /. Tier-1 read."
+  },
+  {
     "name": "proxmox_list_updates",
     "description": "List pending APT package updates on a node (GET /nodes/{node}/apt/update): package, current and candidate versions. Read-only; does not refresh the index or install anything. Note: Proxmox gates this endpoint behind the Sys.Modify privilege, so an audit-only token gets 403. Tier-1 read."
   },

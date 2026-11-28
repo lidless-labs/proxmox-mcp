@@ -67,6 +67,7 @@ export { createProxmoxListStorageConfigTool } from "./proxmox_list_storage_confi
 export { createProxmoxCreateStorageTool } from "./proxmox_create_storage.ts";
 export { createProxmoxDeleteStorageTool } from "./proxmox_delete_storage.ts";
 export { createProxmoxListBackupJobsTool } from "./proxmox_list_backup_jobs.ts";
+export { createProxmoxListUnprotectedGuestsTool } from "./proxmox_list_unprotected_guests.ts";
 export { createProxmoxCreateBackupJobTool } from "./proxmox_create_backup_job.ts";
 export { createProxmoxDeleteBackupJobTool } from "./proxmox_delete_backup_job.ts";
 export { createProxmoxListUsersTool } from "./proxmox_list_users.ts";

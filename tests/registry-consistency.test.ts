@@ -75,9 +75,9 @@ describe("registry tier consistency", () => {
     expect(mismatches).toEqual([]);
   });
 
-  it("keeps the expected tier distribution (43 read / 44 safe-write / 9 destructive)", () => {
+  it("keeps the expected tier distribution (44 read / 44 safe-write / 9 destructive)", () => {
     const counts = { read: 0, "safe-write": 0, destructive: 0 } as Record<ToolTier, number>;
     for (const tier of Object.values(TOOL_TIERS)) counts[tier]++;
-    expect(counts).toEqual({ read: 43, "safe-write": 44, destructive: 9 });
+    expect(counts).toEqual({ read: 44, "safe-write": 44, destructive: 9 });
   });
 });

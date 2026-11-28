@@ -6,6 +6,10 @@ All notable changes to proxmox-mcp are documented here. The format is based on [
 
 ## [Unreleased]
 
+### Added
+
+- `proxmox_list_unprotected_guests` lists guests Proxmox reports not covered by any backup job through `/cluster/backup-info/not-backed-up`; disabled jobs still count as coverage. Proxmox resolves `all`, `vmid`, pool, and exclude selectors. Results include only guests the token holds `VM.Audit` on, and the endpoint requires `Sys.Audit` on `/`.
+
 ### Fixed
 
 - Proxmox API requests now have a configurable deadline (`PROXMOX_REQUEST_TIMEOUT_MS`, default 30000 ms) that covers response-body reads. Timed-out GETs keep the single retry; timed-out writes are reported as having an unknown outcome and are not retried.

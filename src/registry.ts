@@ -29,7 +29,7 @@ export interface ToolAnnotations {
 //   safe-write   -> assertConfirmedWrite (includes confirm-gated guest reads and
 //                   service actions that gate via src/tools/service-action.ts)
 //   destructive  -> assertDestructive + assertEnvFlag(PROXMOX_ENABLE_DESTRUCTIVE)
-// Counts: 43 read, 44 safe-write, 9 destructive (96 total).
+// Counts: 44 read, 44 safe-write, 9 destructive (97 total).
 export const TOOL_TIERS: Record<string, ToolTier> = {
   "proxmox_add_firewall_rule": "safe-write",
   "proxmox_add_ha_resource": "safe-write",
@@ -71,6 +71,7 @@ export const TOOL_TIERS: Record<string, ToolTier> = {
   "proxmox_ha_status": "read",
   "proxmox_list_acl": "read",
   "proxmox_list_backup_jobs": "read",
+  "proxmox_list_unprotected_guests": "read",
   "proxmox_list_backups": "read",
   "proxmox_list_containers": "read",
   "proxmox_list_directory": "safe-write",

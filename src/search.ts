@@ -201,6 +201,7 @@ export const TOOL_SEARCH_META: Record<string, ToolSearchMeta> = {
   "proxmox_ha_status": { domain: "ha", keywords: ["availability", "fencing", "quorum", "failover", "manager", "crm"] },
   "proxmox_list_acl": { domain: "identity", keywords: ["access", "entries", "grants", "bindings", "propagation", "permissions"] },
   "proxmox_list_backup_jobs": { domain: "backups", keywords: ["schedules", "vzdump", "automation", "retention", "archives", "recurring"] },
+  "proxmox_list_unprotected_guests": { domain: "backups", keywords: ["uncovered", "unprotected", "coverage", "excluded", "pool", "backup"] },
   "proxmox_list_backups": { domain: "backups", keywords: ["archives", "recovery", "copies", "vzdump", "restorepoints", "dumps"] },
   "proxmox_list_containers": { domain: "resources", keywords: ["lxc", "guests", "inventory", "workloads", "instances", "running"] },
   "proxmox_list_directory": { domain: "guest-ops", keywords: ["browse", "filesystem", "folder", "files", "enumerate", "inside"] },

@@ -112,6 +112,7 @@ const tools = [
   toolFactories.createProxmoxCreateStorageTool(getClient),
   toolFactories.createProxmoxDeleteStorageTool(getClient),
   toolFactories.createProxmoxListBackupJobsTool(getClient),
+  toolFactories.createProxmoxListUnprotectedGuestsTool(getClient),
   toolFactories.createProxmoxCreateBackupJobTool(getClient),
   toolFactories.createProxmoxDeleteBackupJobTool(getClient),
   toolFactories.createProxmoxListUsersTool(getClient),

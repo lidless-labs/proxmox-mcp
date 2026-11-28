@@ -90,6 +90,7 @@ export default definePluginEntry({
     register(tools.createProxmoxGetFirewallOptionsTool(getClient));
     register(tools.createProxmoxListStorageConfigTool(getClient));
     register(tools.createProxmoxListBackupJobsTool(getClient));
+    register(tools.createProxmoxListUnprotectedGuestsTool(getClient));
     register(tools.createProxmoxListUsersTool(getClient));
     register(tools.createProxmoxListRolesTool(getClient));
     register(tools.createProxmoxListAclTool(getClient));
