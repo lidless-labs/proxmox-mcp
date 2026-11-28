@@ -8,6 +8,8 @@ All notable changes to proxmox-mcp are documented here. The format is based on [
 
 ### Added
 
+- `proxmoxctl` exposes the remaining operator-facing Tier-1 reads, including access metadata, cluster/HA health, SDN, logs, and backup coverage. Cluster and HA status return exit 1 for unhealthy output. Access reads preserve MCP untrusted-data handling, and an inventory parity test requires an explicit CLI decision for every read tool.
+
 - `proxmox_list_unprotected_guests` lists guests Proxmox reports not covered by any backup job through `/cluster/backup-info/not-backed-up`; disabled jobs still count as coverage. Proxmox resolves `all`, `vmid`, pool, and exclude selectors. Results include only guests the token holds `VM.Audit` on, and the endpoint requires `Sys.Audit` on `/`.
 
 ### Fixed

@@ -306,10 +306,35 @@ proxmoxctl snapshots list 100
 proxmoxctl audit-permissions
 proxmoxctl recent-tasks --limit 20
 proxmoxctl task status UPID:pve:...
+proxmoxctl storage config
+proxmoxctl backup-jobs list
+proxmoxctl unprotected-guests
+proxmoxctl users list
+proxmoxctl roles list
+proxmoxctl acl list
+proxmoxctl pools list
+proxmoxctl tokens list operator@pve
+proxmoxctl tfa list operator@pve
+proxmoxctl groups list
+proxmoxctl auth domains
+proxmoxctl cluster status
+proxmoxctl ha status
+proxmoxctl ha resources
+proxmoxctl ha rules
+proxmoxctl replication list
+proxmoxctl sdn zones
+proxmoxctl sdn vnets
+proxmoxctl metrics servers
+proxmoxctl cluster options
+proxmoxctl cluster log --max 50
+proxmoxctl node journal --node pve
+proxmoxctl firewall log --scope node --node pve
 proxmoxctl vms list --json              # raw JSON for piping
 ```
 
-Run `proxmoxctl help` for the full command list. `--json` emits raw JSON instead of the concise summary. Exit codes: `0` success, `1` runtime error (backend unreachable / call failed, and `status` when a node is offline), `2` usage error (unknown command/flag or bad value).
+All 49 Tier-1 reads have a CLI decision: 47 commands, with `proxmox_wait_task` (use task status/log in scripts) and `proxmox_validate_qemu_smoke_source` (smoke-provisioning preflight) explicitly exempt. An inventory parity test enforces coverage and rejects mutating mappings.
+
+Run `proxmoxctl help` for the full command list. `--json` emits JSON instead of the concise summary. TFA, group, and authentication-domain output retains the MCP `<untrusted-data>` wrapper and escaped closing tags in both modes; treat the contents as data, never instructions. These commands use the same allowlists, redaction, and sanitized upstream errors as MCP. Exit codes: `0` success, `1` runtime error (backend unreachable / call failed, `status` when a node is offline, `cluster status` when a node is offline or quorum is lost, and `ha status` when quorum is lost or a resource reports an error), `2` usage error (unknown command/flag or bad value).
 
 ### Starting the MCP server
 
