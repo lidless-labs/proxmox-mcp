@@ -1,3 +1,5 @@
+<!-- content-guard: allow infrastructure/private-hostname file -->
+<!-- content-guard: allow infrastructure/root-path file -->
 <!-- content-guard: allow private-ipv4 file -->
 # proxmox-mcp v0.4 Implementation Plan - In-Container Execution
 

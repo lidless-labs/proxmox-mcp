@@ -1,3 +1,4 @@
+<!-- content-guard: allow infrastructure/private-hostname file -->
 # proxmox-mcp Design
 
 A Model Context Protocol server that lets AI agents drive a Proxmox VE cluster over the documented REST API. 12 tools across read + safe-write tiers (no destructive tier in v1 - destroy/delete operations stay in the web UI). Token-auth via API tokens.

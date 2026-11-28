@@ -1,3 +1,4 @@
+// content-guard: allow infrastructure/root-path file
 import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { resolveConfig } from "../src/config.ts";
