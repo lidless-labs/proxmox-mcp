@@ -2,7 +2,7 @@ import { Type } from "@sinclair/typebox";
 import type { ClientFactory } from "./_util.ts";
 import { jsonToolResult, validateToolArgs, ToolInputError } from "./_util.ts";
 import { assertConfirmedWrite } from "../gates.ts";
-import { isValidUserid } from "./proxmox_list_tokens.ts";
+import { isValidAsciiTokenUserid } from "./access-control-validation.ts";
 
 const TOKENID_RE = /^[\w.-]+$/;
 
@@ -45,7 +45,7 @@ export function createProxmoxCreateTokenTool(getClient: ClientFactory) {
         expire?: number;
         confirm: boolean;
       }>(Schema, raw, NAME);
-      if (!isValidUserid(args.userid)) throw new ToolInputError(`${NAME}: invalid userid "${args.userid}"`);
+      if (!isValidAsciiTokenUserid(args.userid)) throw new ToolInputError(`${NAME}: invalid userid "${args.userid}"`);
       if (!TOKENID_RE.test(args.tokenid)) throw new ToolInputError(`${NAME}: invalid tokenid "${args.tokenid}"`);
       const body: Record<string, unknown> = { privsep: args.privsep === false ? 0 : 1 };
       if (typeof args.comment === "string" && args.comment.length > 0) body.comment = args.comment;

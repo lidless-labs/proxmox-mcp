@@ -2,7 +2,7 @@ import { Type } from "@sinclair/typebox";
 import type { ClientFactory } from "./_util.ts";
 import { jsonToolResult, validateToolArgs, ToolInputError } from "./_util.ts";
 import { assertConfirmedWrite } from "../gates.ts";
-import { isValidUserid } from "./proxmox_list_tokens.ts";
+import { isValidAsciiTokenUserid } from "./access-control-validation.ts";
 
 const TOKENID_RE = /^[\w.-]+$/;
 
@@ -27,7 +27,7 @@ export function createProxmoxDeleteTokenTool(getClient: ClientFactory) {
     execute: async (_id: string, raw: Record<string, unknown>) => {
       assertConfirmedWrite(raw, NAME);
       const args = validateToolArgs<{ userid: string; tokenid: string; confirm: boolean }>(Schema, raw, NAME);
-      if (!isValidUserid(args.userid)) throw new ToolInputError(`${NAME}: invalid userid "${args.userid}"`);
+      if (!isValidAsciiTokenUserid(args.userid)) throw new ToolInputError(`${NAME}: invalid userid "${args.userid}"`);
       if (!TOKENID_RE.test(args.tokenid)) throw new ToolInputError(`${NAME}: invalid tokenid "${args.tokenid}"`);
       await getClient().delete(
         `/access/users/${encodeURIComponent(args.userid)}/token/${encodeURIComponent(args.tokenid)}`,
