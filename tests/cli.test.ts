@@ -1,6 +1,9 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { describe, it, expect, vi } from "vitest";
 import { CLI_EXEMPT, COMMANDS, HELP, UsageError, parseArgs, run, type CliDeps } from "../cli.ts";
 import type { ProxmoxClient } from "../src/proxmox-client.ts";
+import { DEFAULT_MAX_RESULT_BYTES } from "../src/output.ts";
 
 function capture(get: (path: string) => Promise<unknown>, serve = vi.fn().mockResolvedValue(undefined)) {
   const out: string[] = [];
@@ -36,6 +39,7 @@ describe("parseArgs", () => {
   it("routes help/version/mcp", () => {
     expect(parseArgs([])).toEqual({ kind: "help" });
     expect(parseArgs(["help"])).toEqual({ kind: "help" });
+    expect(parseArgs(["cluster", "--help"])).toEqual({ kind: "help" });
     expect(parseArgs(["--version"])).toEqual({ kind: "version" });
     expect(parseArgs(["mcp"])).toEqual({ kind: "mcp" });
     expect(parseArgs(["mcp", "--http"])).toEqual({ kind: "mcp-http" });
@@ -162,6 +166,59 @@ const NEW_READS = [
   ["firewall log --scope node --node pve", "/nodes/pve/firewall/log?limit=100", [{ n: 1, t: "firewall line" }], "lines"],
 ] as const;
 
+const execCli = promisify(execFile);
+
+describe("CLI output", () => {
+  it("redacts configured credentials in read results and HTTP errors", async () => {
+    const tokenId = "test@pve!cli";
+    const tokenSecret = "test-cli-secret";
+    const fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/groups", status: 200,
+        body: [{ groupid: "test", comment: `Example note: ${tokenId} ${tokenSecret}` }] },
+      { method: "GET", path: "/api2/json/cluster/log?max=50", status: 403,
+        body: { message: `Denied: ${tokenId} ${tokenSecret}` } },
+    ]);
+    const env = {
+      ...process.env, PROXMOX_URL: fake.baseUrl, PROXMOX_TOKEN_ID: tokenId,
+      PROXMOX_TOKEN_SECRET: tokenSecret,
+    };
+    try {
+      for (const mode of [[], ["--json"]]) {
+        const { stdout, stderr } = await execCli(process.execPath,
+          ["--import", "tsx", "cli.ts", "groups", "list", ...mode], { env });
+        expect(stdout).toMatch(/Example note: REDACTED REDACTED/);
+        expect(stderr).toBe("");
+      }
+      await expect(execCli(process.execPath,
+        ["--import", "tsx", "cli.ts", "cluster", "log"], { env })).rejects.toMatchObject({
+        code: 1, stdout: "", stderr: "Proxmox 403: Denied: REDACTED REDACTED\n",
+      });
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it.each([{ flags: [] }, { flags: ["--json"] }])("bounds cluster log output with flags $flags", async ({ flags }) => {
+    const { deps, out } = capture(async () => [{ msg: "log entry ".repeat(12_000) }]);
+    expect(await run(["cluster", "log", ...flags], deps)).toBe(0);
+    expect(Buffer.byteLength(out[0], "utf8") <= DEFAULT_MAX_RESULT_BYTES).toBe(true);
+    expect(JSON.parse(out[0])).toMatchObject({
+      truncated: true,
+      original_bytes: expect.any(Number),
+      limit_bytes: DEFAULT_MAX_RESULT_BYTES,
+      note: "Result exceeded the size limit. Narrow the request (filters, limit, a smaller range) and retry.",
+      preview: expect.stringContaining("log entry"),
+    });
+  });
+
+  it("bounds runtime error messages", async () => {
+    const { deps, err } = capture(async () => { throw new Error("detail ".repeat(16_000)); });
+    expect(await run(["cluster", "log"], deps)).toBe(1);
+    expect(Buffer.byteLength(err[0], "utf8") <= DEFAULT_MAX_RESULT_BYTES).toBe(true);
+    expect(JSON.parse(err[0])).toMatchObject({ truncated: true, limit_bytes: DEFAULT_MAX_RESULT_BYTES });
+  });
+});
+
 describe("remaining CLI reads", () => {
   it.each(NEW_READS)("%s uses the fake API in summary and JSON modes", async (command, path, body, key) => {
     const fake = await startFakeProxmox([{ method: "GET", path: `/api2/json${path}`, status: 200, body }]);
@@ -185,6 +242,64 @@ describe("remaining CLI reads", () => {
     }
   });
 
+  it("uses a dash-prefixed userid after the option terminator", async () => {
+    const { client, deps, out } = capture(async () => []);
+    expect(await run(["tfa", "list", "--json", "--", "--op@pve"], deps)).toBe(0);
+    expect(client.get).toHaveBeenCalledExactlyOnceWith("/access/tfa/--op%40pve");
+    expect(out[0]).toContain('"userid": "--op@pve"');
+    expect(parseArgs(["tfa", "list", "--", "--help"])).toMatchObject({ toolArgs: { userid: "--help" } });
+  });
+
+  it.each(["--op@pve", "--unknown", "--max=3", "-x"])("rejects %s as a TFA option", async (flag) => {
+    const { client, deps, out, err } = capture(async () => []);
+    expect(await run(["tfa", "list", flag], deps)).toBe(2);
+    expect(client.get).not.toHaveBeenCalled();
+    expect(out).toEqual([]);
+    expect(err[0]).toContain(flag.split("=")[0]);
+  });
+
+  it("accepts an inline cluster log limit", async () => {
+    const { client, deps } = capture(async () => []);
+    expect(await run(["cluster", "log", "--max=3"], deps)).toBe(0);
+    expect(client.get).toHaveBeenCalledExactlyOnceWith("/cluster/log?max=3");
+  });
+
+  it.each([
+    { options: ["--max"] },
+    { options: ["--max="] },
+    { options: ["--max", "0"] },
+    { options: ["--max", "1001"] },
+    { options: ["--max", "3.5"] },
+  ])("rejects cluster log limit $options", async ({ options }) => {
+    const { client, deps, out, err } = capture(async () => []);
+    expect(await run(["cluster", "log", ...options], deps)).toBe(2);
+    expect(client.get).not.toHaveBeenCalled();
+    expect(out).toEqual([]);
+    expect(err[0]).toContain("--max");
+  });
+
+  it("accepts node status from a standalone Proxmox host", async () => {
+    const { deps, out } = capture(async () => [{ type: "node", online: 1 }]);
+    expect(await run(["cluster", "status"], deps)).toBe(0);
+    expect(out[0]).toContain("online=1");
+  });
+
+  it.each([
+    { command: "cluster status", body: [], message: "no cluster membership rows" },
+    { command: "ha status", body: [{ type: "service", state: "started" }], message: "no quorum status" },
+    { command: "cluster status", body: undefined, message: "invalid cluster membership rows" },
+    { command: "cluster status", body: [{ type: "node", online: 1 }, null], message: "invalid cluster membership rows" },
+    { command: "ha status", body: [{ type: "quorum", status: "OK" }, null], message: "invalid HA status rows" },
+    { command: "ha status", body: undefined, message: "invalid HA status rows" },
+  ])("$command reports $message before emitting stdout", async ({ command, body, message }) => {
+    for (const flags of [[], ["--json"]]) {
+      const { deps, out, err } = capture(async () => body);
+      expect(await run([...command.split(" "), ...flags], deps)).toBe(1);
+      expect(out).toEqual([]);
+      expect(err[0]).toContain(message);
+    }
+  });
+
   it("requires a userid for tokens before creating a client", async () => {
     const { deps, err } = capture(NODES_ONLINE);
     deps.makeClient = vi.fn(deps.makeClient);
@@ -198,8 +313,8 @@ describe("remaining CLI reads", () => {
     ["cluster status", [{ type: "cluster", quorate: 0 }]],
     ["cluster status", [{ type: "node", online: 0 }]],
     ["cluster status", [{ type: "node", quorate: false }]],
-    ["ha status", [{ type: "service", status: "error" }]],
-    ["ha status", [{ type: "service", state: "error" }]],
+    ["ha status", [{ type: "quorum", status: "OK" }, { type: "service", status: "error" }]],
+    ["ha status", [{ type: "quorum", status: "OK" }, { type: "service", state: "error" }]],
     ["ha status", [{ type: "quorum", status: "No quorum" }]],
   ])("%s reports unhealthy output with exit 1 in both modes", async (command, body) => {
     for (const json of [[], ["--json"]]) {

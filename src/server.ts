@@ -4,7 +4,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { resolveConfig, type ProxmoxConfig } from "./config.ts";
 import { ProxmoxClient } from "./proxmox-client.ts";
 import { execInLxc, execViaDirectSsh } from "./ssh-executor.ts";
-import { registerSecret, redact } from "./security.ts";
+import { registerProxmoxCredentials, redact } from "./security.ts";
 import type { SshExecutor } from "./tools/_util.ts";
 import * as toolFactories from "./tools/index.ts";
 import { classifyToolError } from "./errors.ts";
@@ -24,9 +24,7 @@ import {
 export function createMcpServer(
   cfg: ProxmoxConfig = resolveConfig(process.env),
 ): Server {
-registerSecret(cfg.tokenId);
-registerSecret(cfg.tokenSecret);
-registerSecret(`PVEAPIToken=${cfg.tokenId}=${cfg.tokenSecret}`);
+registerProxmoxCredentials(cfg.tokenId, cfg.tokenSecret);
 
 const getClient = () => new ProxmoxClient(cfg, { requestTimeoutMs: cfg.requestTimeoutMs });
 

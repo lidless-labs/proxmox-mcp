@@ -36,6 +36,12 @@ export function registerSecret(s: string): void {
   }
 }
 
+export function registerProxmoxCredentials(tokenId?: string, tokenSecret?: string): void {
+  if (tokenId && tokenSecret) registerSecret(`PVEAPIToken=${tokenId}=${tokenSecret}`);
+  if (tokenId) registerSecret(tokenId);
+  if (tokenSecret) registerSecret(tokenSecret);
+}
+
 // Results are serialized to JSON before they are masked, so a secret containing a quote,
 // backslash or control character appears in its escaped form. Mask both forms.
 // The escaped form goes first: for a secret that starts with a quote or backslash the raw
