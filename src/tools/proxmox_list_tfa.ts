@@ -34,7 +34,7 @@ export function createProxmoxListTfaTool(getClient: ClientFactory) {
     name: NAME,
     label: "proxmox: list TFA",
     description:
-      "List users' TFA enrollment metadata (GET /access/tfa or /access/tfa/{userid}). Only documented non-secret entry fields are returned. Tier-1 read; Proxmox restricts results by User.Modify or Sys.Audit privileges.",
+      "List users' TFA enrollment metadata (GET /access/tfa or /access/tfa/{userid}). Only documented non-secret entry fields are returned. Tier-1 read. Any user sees their own entries. Entries for other users need User.Modify or Sys.Audit on their group or on /access.",
     parameters: Schema,
     execute: async (_id?: string, raw: Record<string, unknown> = {}) => {
       const args = validateToolArgs<{ userid?: string }>(Schema, raw, NAME);
