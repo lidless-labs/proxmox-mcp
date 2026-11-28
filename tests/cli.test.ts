@@ -169,6 +169,35 @@ const NEW_READS = [
 const execCli = promisify(execFile);
 
 describe("CLI output", () => {
+  it("bounds help and usage output at the configured limit", async () => {
+    const env = { ...process.env, PROXMOX_MAX_RESULT_BYTES: "2048",
+      PROXMOX_TOKEN_ID: "test@pve!cli", PROXMOX_TOKEN_SECRET: "test-cli-secret" };
+    const args = ["--import", "tsx", "cli.ts"];
+    const { stdout, stderr } = await execCli(process.execPath, [...args, "--help"], { env });
+    expect(stderr).toBe("");
+    expect(Buffer.byteLength(stdout)).toBeLessThanOrEqual(2048);
+    expect(JSON.parse(stdout)).toMatchObject({
+      truncated: true, limit_bytes: 2048, preview: expect.stringContaining("Usage:"),
+    });
+
+    const usage = await execCli(process.execPath, [...args, "--test-cli-secret"], { env }).catch((error) => error);
+    expect(usage.code).toBe(2);
+    expect(usage.stdout).toBe("");
+    expect(Buffer.byteLength(usage.stderr)).toBeLessThanOrEqual(2048);
+    expect(JSON.parse(usage.stderr)).toMatchObject({
+      truncated: true, limit_bytes: 2048,
+      preview: expect.stringMatching(/Unknown option '--REDACTED'/),
+    });
+  });
+
+  it("redacts registered credentials in the startup warning", async () => {
+    const env = { ...process.env, PROXMOX_MAX_RESULT_BYTES: "2048",
+      PROXMOX_TOKEN_ID: "standalone", PROXMOX_TOKEN_SECRET: "short" };
+    const { stderr } = await execCli(process.execPath, ["--import", "tsx", "cli.ts", "--version"], { env });
+    expect(stderr).toContain("appears as a REDACTED value");
+    expect(stderr).not.toContain("standalone");
+  });
+
   it("redacts configured credentials in read results and HTTP errors", async () => {
     const tokenId = "test@pve!cli";
     const tokenSecret = "test-cli-secret";
@@ -258,6 +287,21 @@ describe("remaining CLI reads", () => {
     expect(err[0]).toContain(flag.split("=")[0]);
   });
 
+  it.each([
+    { argv: ["tfa", "list", "operator@pve", "extra"] },
+    { argv: ["cluster", "log", "extra"] },
+    { argv: ["vm", "config", "100", "extra", "--help"] },
+    { argv: ["mcp", "extra", "--version"] },
+    { argv: ["help", "extra"] },
+  ])("rejects extra positional arguments in $argv", async ({ argv }) => {
+    const { client, deps, err, out, serve } = capture(async () => []);
+    expect(await run(argv, deps)).toBe(2);
+    expect(err[0]).toContain("unexpected positional argument");
+    expect(out).toEqual([]);
+    expect(client.get).not.toHaveBeenCalled();
+    expect(serve).not.toHaveBeenCalled();
+  });
+
   it("accepts an inline cluster log limit", async () => {
     const { client, deps } = capture(async () => []);
     expect(await run(["cluster", "log", "--max=3"], deps)).toBe(0);
@@ -278,6 +322,19 @@ describe("remaining CLI reads", () => {
     expect(err[0]).toContain("--max");
   });
 
+  it("accepts recognized HA states and ancillary status rows", async () => {
+    const { deps, out } = capture(async () => [
+      { type: "quorum", status: "OK", quorate: true },
+      { type: "master", status: "pve (active)" },
+      { type: "lrm", status: "pve (idle)" },
+      { type: "fencing", status: "armed" },
+      { type: "service", status: "vm:100 (pve, started)" },
+      { type: "resource", state: "request_start_balance" },
+    ]);
+    expect(await run(["ha", "status"], deps)).toBe(0);
+    expect(out[0]).toContain("status=vm:100 (pve, started)");
+  });
+
   it("accepts node status from a standalone Proxmox host", async () => {
     const { deps, out } = capture(async () => [{ type: "node", online: 1 }]);
     expect(await run(["cluster", "status"], deps)).toBe(0);
@@ -286,6 +343,18 @@ describe("remaining CLI reads", () => {
 
   it.each([
     { command: "cluster status", body: [], message: "no cluster membership rows" },
+    { command: "cluster status", body: [{ type: "cluster", quorate: 1 }, { type: "node", name: "pve" }],
+      message: "cluster node row needs a binary online flag" },
+    { command: "cluster status", body: [{ type: "node", online: false }, { type: "cluster", quorate: "1" }],
+      message: "cluster row needs a binary quorate flag" },
+    { command: "cluster status", body: [{ type: "unknown", quorate: 1 }],
+      message: "unknown cluster membership row type" },
+    { command: "ha status", body: [{ type: "quorum", status: "OK" }, { type: "service", sid: "vm:100" }],
+      message: "HA service row needs a recognized status or state" },
+    { command: "ha status", body: [{ type: "quorum", status: "OK" }, { type: "resource", state: "unknown" }],
+      message: "HA resource row needs a recognized status or state" },
+    { command: "ha status", body: [{ type: "quorum", status: "OK" }, { type: "unknown", status: "started" }],
+      message: "unknown HA status row type" },
     { command: "ha status", body: [{ type: "service", state: "started" }], message: "no quorum status" },
     { command: "cluster status", body: undefined, message: "invalid cluster membership rows" },
     { command: "cluster status", body: [{ type: "node", online: 1 }, null], message: "invalid cluster membership rows" },
@@ -312,10 +381,11 @@ describe("remaining CLI reads", () => {
   it.each([
     ["cluster status", [{ type: "cluster", quorate: 0 }]],
     ["cluster status", [{ type: "node", online: 0 }]],
-    ["cluster status", [{ type: "node", quorate: false }]],
+    ["cluster status", [{ type: "node", online: true, quorate: false }]],
     ["ha status", [{ type: "quorum", status: "OK" }, { type: "service", status: "error" }]],
     ["ha status", [{ type: "quorum", status: "OK" }, { type: "service", state: "error" }]],
     ["ha status", [{ type: "quorum", status: "No quorum" }]],
+    ["ha status", [{ type: "quorum", status: "OK" }, { type: "service", status: "vm:100 (pve, error)" }]],
   ])("%s reports unhealthy output with exit 1 in both modes", async (command, body) => {
     for (const json of [[], ["--json"]]) {
       const { deps, out } = capture(async () => body);

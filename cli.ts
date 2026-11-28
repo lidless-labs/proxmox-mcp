@@ -4,7 +4,7 @@ import { parseArgs as parseOptions, type ParseArgsOptionsConfig } from "node:uti
 import { ProxmoxClient } from "./src/proxmox-client.ts";
 import { resolveConfig } from "./src/config.ts";
 import { registerProxmoxCredentials } from "./src/security.ts";
-import { finalizeToolResult } from "./src/output.ts";
+import { finalizeToolResult, resolveMaxResultBytes } from "./src/output.ts";
 import { startServer } from "./src/server.ts";
 import { startHttpServer } from "./src/http.ts";
 import { createProxmoxAuditPermissionsTool } from "./src/tools/proxmox_audit_permissions.ts";
@@ -71,6 +71,7 @@ interface CommandSpec {
   build: (positionals: string[], flags: Flags) => Record<string, unknown>;
   health?: boolean;
   options?: string[];
+  positionalLimit?: number;
 }
 
 // Only read/report tools are wired here, so the CLI cannot reach any
@@ -79,10 +80,11 @@ export const COMMANDS: Record<string, CommandSpec> = {
   status: { create: createProxmoxStatusTool, build: () => ({}), health: true },
   "vms list": { create: createProxmoxListVmsTool, build: () => ({}) },
   "containers list": { create: createProxmoxListContainersTool, build: () => ({}) },
-  "vm config": { create: createProxmoxGetVmConfigTool, build: (p) => ({ vmid: reqInt(p[0], "vmid") }) },
-  "container config": { create: createProxmoxGetContainerConfigTool, build: (p) => ({ vmid: reqInt(p[0], "vmid") }) },
-  "resource get": { create: createProxmoxGetResourceTool, build: (p) => ({ vmid: reqInt(p[0], "vmid") }) },
+  "vm config": { positionalLimit: 1, create: createProxmoxGetVmConfigTool, build: (p) => ({ vmid: reqInt(p[0], "vmid") }) },
+  "container config": { positionalLimit: 1, create: createProxmoxGetContainerConfigTool, build: (p) => ({ vmid: reqInt(p[0], "vmid") }) },
+  "resource get": { positionalLimit: 1, create: createProxmoxGetResourceTool, build: (p) => ({ vmid: reqInt(p[0], "vmid") }) },
   "resource usage": {
+    positionalLimit: 1,
     options: ["timeframe"],
     create: createProxmoxResourceUsageTool,
     build: (p, f) => strip({ vmid: p[0] !== undefined ? reqInt(p[0], "vmid") : undefined, timeframe: flagStr(f, "timeframe") }),
@@ -93,24 +95,26 @@ export const COMMANDS: Record<string, CommandSpec> = {
     create: createProxmoxListBackupsTool,
     build: (_p, f) => strip({ node: flagStr(f, "node"), vmid: flagInt(f, "vmid") }),
   },
-  "snapshots list": { create: createProxmoxListSnapshotsTool, build: (p) => ({ vmid: reqInt(p[0], "vmid") }) },
+  "snapshots list": { positionalLimit: 1, create: createProxmoxListSnapshotsTool, build: (p) => ({ vmid: reqInt(p[0], "vmid") }) },
   "templates list": {
     options: ["node", "storage", "kind"],
     create: createProxmoxListTemplatesTool,
     build: (_p, f) => strip({ node: flagStr(f, "node"), storage: flagStr(f, "storage"), kind: flagStr(f, "kind") }),
   },
-  "pool-resources": { options: ["pool"], create: createProxmoxListPoolResourcesTool, build: (p, f) => strip({ pool: p[0] ?? flagStr(f, "pool") }) },
+  "pool-resources": { positionalLimit: 1, options: ["pool"], create: createProxmoxListPoolResourcesTool, build: (p, f) => strip({ pool: p[0] ?? flagStr(f, "pool") }) },
   "audit-permissions": { options: ["pool"], create: createProxmoxAuditPermissionsTool, build: (_p, f) => strip({ pool: flagStr(f, "pool") }) },
   "task log": {
+    positionalLimit: 1,
     options: ["limit", "start"],
     create: createProxmoxGetTaskLogTool,
     build: (p, f) => strip({ upid: reqStr(p[0], "upid"), limit: flagInt(f, "limit"), start: flagInt(f, "start") }),
   },
-  "task status": { create: createProxmoxGetTaskStatusTool, build: (p) => ({ upid: reqStr(p[0], "upid") }) },
+  "task status": { positionalLimit: 1, create: createProxmoxGetTaskStatusTool, build: (p) => ({ upid: reqStr(p[0], "upid") }) },
   "recent-tasks": { options: ["limit", "vmid"], create: createProxmoxRecentTasksTool, build: (_p, f) => strip({ limit: flagInt(f, "limit"), vmid: flagInt(f, "vmid") }) },
   "next-vmid": { create: createProxmoxNextVmidTool, build: () => ({}) },
-  "guest-network": { create: createProxmoxGuestNetworkTool, build: (p) => ({ vmid: reqInt(p[0], "vmid") }) },
+  "guest-network": { positionalLimit: 1, create: createProxmoxGuestNetworkTool, build: (p) => ({ vmid: reqInt(p[0], "vmid") }) },
   "storage content": {
+    positionalLimit: 1,
     options: ["node", "content", "vmid"],
     create: createProxmoxListStorageContentTool,
     build: (p, f) => strip({ node: reqFlagStr(f, "node"), storage: reqStr(p[0], "storage"), content: flagStr(f, "content"), vmid: flagInt(f, "vmid") }),
@@ -134,7 +138,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "roles list": { create: createProxmoxListRolesTool, build: () => ({}) },
   "acl list": { create: createProxmoxListAclTool, build: () => ({}) },
   "pools list": { create: createProxmoxListPoolsTool, build: () => ({}) },
-  "tokens list": { create: createProxmoxListTokensTool, build: (p) => ({ userid: reqStr(p[0], "userid") }) },
+  "tokens list": { positionalLimit: 1, create: createProxmoxListTokensTool, build: (p) => ({ userid: reqStr(p[0], "userid") }) },
   "cluster status": { create: createProxmoxClusterStatusTool, build: () => ({}), health: true },
   "ha status": { create: createProxmoxHaStatusTool, build: () => ({}), health: true },
   "ha resources": { create: createProxmoxListHaResourcesTool, build: () => ({}) },
@@ -155,7 +159,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
       return strip({ max });
     },
   },
-  "tfa list": { create: createProxmoxListTfaTool, build: (p) => strip({ userid: p.length ? reqStr(p[0], "userid") : undefined }) },
+  "tfa list": { positionalLimit: 1, create: createProxmoxListTfaTool, build: (p) => strip({ userid: p.length ? reqStr(p[0], "userid") : undefined }) },
   "groups list": { create: createProxmoxListGroupsTool, build: () => ({}) },
   "auth domains": { create: createProxmoxListAuthDomainsTool, build: () => ({}) },
   "unprotected-guests": { create: createProxmoxListUnprotectedGuestsTool, build: () => ({}) },
@@ -301,6 +305,10 @@ function checkOptions(flags: Flags, allowed: string[] = []): void {
   }
 }
 
+function checkPositionals(args: string[], limit: number): void {
+  if (args.length > limit) throw new UsageError("unexpected positional argument");
+}
+
 export type Parsed =
   | { kind: "help" }
   | { kind: "version" }
@@ -319,13 +327,14 @@ export function parseArgs(argv: string[]): Parsed {
   const first = tokens[0];
   if (!first || first === "help" || (TWO_WORD.has(first) && tokens.length === 1 && (flags.help || flags.version))) {
     checkOptions(flags);
+    checkPositionals(tokens.slice(1), 0);
     return flags.help || !flags.version ? { kind: "help" } : { kind: "version" };
   }
   if (first === "mcp") {
     checkOptions(flags, ["http"]);
+    checkPositionals(tokens.slice(1), 0);
     if (flags.help) return { kind: "help" };
     if (flags.version) return { kind: "version" };
-    if (tokens.length > 1) throw new UsageError("mcp does not take positional arguments");
     return { kind: flags.http ? "mcp-http" : "mcp" };
   }
 
@@ -344,6 +353,7 @@ export function parseArgs(argv: string[]): Parsed {
   if (!Object.hasOwn(COMMANDS, command)) throw new UsageError(`unknown command: ${command}`);
   const spec = COMMANDS[command];
   checkOptions(flags, spec.options);
+  checkPositionals(positionals, spec.positionalLimit ?? 0);
   if (flags.help) return { kind: "help" };
   if (flags.version) return { kind: "version" };
   return { kind: "run", command, toolArgs: spec.build(positionals, flags), json: !!flags.json, health: !!spec.health };
@@ -358,32 +368,76 @@ function healthRows(data: unknown, key: string, label: string): Record<string, u
   return rows;
 }
 
+function isBinaryFlag(value: unknown): value is boolean | 0 | 1 {
+  return typeof value === "boolean" || value === 0 || value === 1;
+}
+
+function clusterRowHealthy(row: Record<string, unknown>): boolean {
+  if (row.type === "cluster") {
+    if (!isBinaryFlag(row.quorate)) throw new Error("cluster row needs a binary quorate flag");
+    return Boolean(row.quorate);
+  }
+  if (row.type === "node") {
+    if (!isBinaryFlag(row.online)) throw new Error("cluster node row needs a binary online flag");
+    return Boolean(row.online) && row.quorate !== 0 && row.quorate !== false;
+  }
+  throw new Error("unknown cluster membership row type");
+}
+
+const HA_RESOURCE_STATES = new Set([
+  "started", "stopped", "request_start", "request_stop", "request_start_balance",
+  "fence", "recovery", "migrate", "relocate", "freeze", "error",
+  "starting", "stopping", "disabled", "ignore", "ignored", "queued", "deleting",
+  "not found", "clearing error flag",
+]);
+
+function haRowHealthy(row: Record<string, unknown>): boolean {
+  const status = typeof row.status === "string" ? row.status : "";
+  const state = typeof row.state === "string" ? row.state : "";
+  if (row.quorate !== undefined && !isBinaryFlag(row.quorate)) {
+    throw new Error("HA status row has an invalid quorate flag");
+  }
+  const hasQuorum = row.quorate !== false && row.quorate !== 0;
+  switch (row.type) {
+    case "quorum":
+      if (status !== "OK" && !/^No quorum(?:$| on node )/.test(status)) {
+        throw new Error("HA quorum row needs a recognized status");
+      }
+      return hasQuorum && status === "OK";
+    case "service":
+    case "resource": {
+      const legacyState = /^\S+ \([^,]+, ([^)]+)\)$/.exec(status)?.[1] ?? status;
+      if (!HA_RESOURCE_STATES.has(state) && !HA_RESOURCE_STATES.has(legacyState)) {
+        throw new Error(`HA ${row.type} row needs a recognized status or state`);
+      }
+      return hasQuorum && state !== "error" && legacyState !== "error";
+    }
+    case "master":
+    case "lrm":
+    case "fencing":
+      if (!status.trim()) throw new Error(`HA ${row.type} row needs a status`);
+      return hasQuorum && status !== "error" && state !== "error";
+    default:
+      throw new Error("unknown HA status row type");
+  }
+}
+
 function commandHealthy(command: string, data: unknown): boolean {
   if (command === "status") {
     const nodes = healthRows(data, "nodes", "node status");
-    if (nodes.some((node) => typeof node.status !== "string" || !node.status)) {
+    if (nodes.some((node) => typeof node.status !== "string" || !node.status.trim())) {
       throw new Error("missing node status");
     }
     return nodes.every((node) => node.status === "online");
   }
   if (command === "cluster status") {
-    const nodes = healthRows(data, "nodes", "cluster membership");
-    if (nodes.some((node) => node.quorate === 0 || node.quorate === false ||
-      (node.type === "node" && (node.online === 0 || node.online === false)))) return false;
-    if (!nodes.some((node) => node.quorate === 1 || node.quorate === true ||
-      (node.type === "node" && (node.online === 1 || node.online === true)))) {
-      throw new Error("no cluster quorum or node online status");
-    }
-    return true;
+    return healthRows(data, "nodes", "cluster membership").map(clusterRowHealthy).every(Boolean);
   }
   if (command === "ha status") {
     const entries = healthRows(data, "entries", "HA status");
-    if (!entries.some((entry) => entry.type === "quorum" && typeof entry.status === "string" && entry.status)) {
-      throw new Error("no quorum status in HA response");
-    }
-    return entries.every((entry) => entry.quorate !== 0 && entry.quorate !== false &&
-      entry.status !== "error" && entry.state !== "error" &&
-      (entry.type !== "quorum" || entry.status === "OK"));
+    const health = entries.map(haRowHealthy);
+    if (!entries.some((entry) => entry.type === "quorum")) throw new Error("no quorum status in HA response");
+    return health.every(Boolean);
   }
   return true;
 }
@@ -420,8 +474,11 @@ function render(data: unknown): string {
   return JSON.stringify(data, null, 2);
 }
 
-function finalizeText(text: string): string {
-  return finalizeToolResult({ content: [{ type: "text", text }] }).content[0].text;
+function boundedWriter(write: (text: string) => void, maxBytes: number): (text: string) => void {
+  return (text) => {
+    const result = finalizeToolResult({ content: [{ type: "text", text }] }, maxBytes);
+    write(result.content[0].text);
+  };
 }
 
 function errorMessage(error: unknown): string {
@@ -433,37 +490,43 @@ export interface CliDeps {
   err: (s: string) => void;
   makeClient: () => ProxmoxClient;
   serve: () => Promise<void>;
+  credentials?: { tokenId?: string; tokenSecret?: string };
 }
 
 export async function run(argv: string[], deps: CliDeps): Promise<number> {
+  const maxBytes = resolveMaxResultBytes();
+  const out = boundedWriter(deps.out, maxBytes);
+  const err = boundedWriter(deps.err, maxBytes);
+  if (deps.credentials) {
+    registerProxmoxCredentials(deps.credentials.tokenId, deps.credentials.tokenSecret, err);
+  }
+
   let parsed: Parsed;
   try {
     parsed = parseArgs(argv);
   } catch (error) {
-    deps.err(finalizeText(errorMessage(error)));
-    deps.err("");
-    deps.err(HELP);
+    err(`${errorMessage(error)}\n\n${HELP}`);
     return 2;
   }
 
-  if (parsed.kind === "help") {
-    deps.out(HELP);
-    return 0;
-  }
-  if (parsed.kind === "version") {
-    deps.out(pkg.version);
-    return 0;
-  }
-  if (parsed.kind === "mcp-http") {
-    await startHttpServer();
-    return 0;
-  }
-  if (parsed.kind === "mcp") {
-    await deps.serve();
-    return 0;
-  }
-
   try {
+    if (parsed.kind === "help") {
+      out(HELP);
+      return 0;
+    }
+    if (parsed.kind === "version") {
+      out(pkg.version);
+      return 0;
+    }
+    if (parsed.kind === "mcp-http") {
+      await startHttpServer(err);
+      return 0;
+    }
+    if (parsed.kind === "mcp") {
+      await deps.serve();
+      return 0;
+    }
+
     const client = deps.makeClient();
     const spec = COMMANDS[parsed.command];
     const tool = spec.create(() => client);
@@ -476,10 +539,10 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
     if (untrusted) {
       output = parsed.json ? text : `<untrusted-data>\n${output.replace(/<\/untrusted-data>/gi, "\\u003c/untrusted-data>")}\n</untrusted-data>`;
     }
-    deps.out(finalizeText(output));
+    out(output);
     return healthy ? 0 : 1;
   } catch (error) {
-    deps.err(finalizeText(errorMessage(error)));
+    err(errorMessage(error));
     return 1;
   }
 }
@@ -496,21 +559,21 @@ const isEntrypoint = (() => {
 })();
 
 if (isEntrypoint) {
-  registerProxmoxCredentials(process.env.PROXMOX_TOKEN_ID, process.env.PROXMOX_TOKEN_SECRET);
-  run(process.argv.slice(2), {
-    out: (s) => process.stdout.write(`${s}\n`),
-    err: (s) => process.stderr.write(`${s}\n`),
+  const maxBytes = resolveMaxResultBytes();
+  const line = (text: string) => Buffer.byteLength(text) < maxBytes ? `${text}\n` : text;
+  void run(process.argv.slice(2), {
+    out: (text) => process.stdout.write(line(text)),
+    err: (text) => process.stderr.write(line(text)),
+    credentials: {
+      tokenId: process.env.PROXMOX_TOKEN_ID,
+      tokenSecret: process.env.PROXMOX_TOKEN_SECRET,
+    },
     makeClient: () => {
       const cfg = resolveConfig(process.env);
       return new ProxmoxClient(cfg, { requestTimeoutMs: cfg.requestTimeoutMs });
     },
     serve: startServer,
-  })
-    .then((code) => {
-      process.exitCode = code;
-    })
-    .catch((error: unknown) => {
-      process.stderr.write(`${finalizeText(errorMessage(error))}\n`);
-      process.exitCode = 1;
-    });
+  }).then((code) => {
+    process.exitCode = code;
+  });
 }
