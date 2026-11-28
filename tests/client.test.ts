@@ -44,14 +44,14 @@ describe("ProxmoxClient", () => {
     ]);
     const c = new ProxmoxClient(
       { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure: false },
-      { requestTimeoutMs: 30, retryDelayMs: 5 },
+      { requestTimeoutMs: 250, retryDelayMs: 5 },
     );
     const error = await c.post("/nodes/pve/lxc", { vmid: 100 }).then(
       () => { throw new Error("expected POST request to time out"); },
       (reason: unknown) => reason as Error,
     );
     expect(error).toBeInstanceOf(ProxmoxUnreachableError);
-    expect(error.message).toMatch(/timed out after 30 ms.*outcome is unknown.*proxmox_recent_tasks/i);
+    expect(error.message).toMatch(/timed out after 250 ms.*outcome is unknown.*proxmox_recent_tasks/i);
     expect(error.message).not.toContain("secret");
     expect(error.message).not.toContain(fake.baseUrl);
     expect(fake.requests).toHaveLength(1);
@@ -63,7 +63,7 @@ describe("ProxmoxClient", () => {
     ]);
     const c = new ProxmoxClient(
       { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure: false },
-      { requestTimeoutMs: 30, retryDelayMs: 5 },
+      { requestTimeoutMs: 250, retryDelayMs: 5 },
     );
     await expect(c.delete("/nodes/pve/lxc/100")).rejects.toThrow(/outcome is unknown.*proxmox_recent_tasks/i);
     expect(fake.requests).toHaveLength(1);
