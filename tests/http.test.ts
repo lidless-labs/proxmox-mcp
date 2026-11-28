@@ -61,6 +61,21 @@ describe("authenticated Streamable HTTP", () => {
     expect(await response.text()).toBe("Unauthorized");
   });
 
+  it("preserves the MCP redaction shape for Proxmox authorization headers", async () => {
+    fake = await startFakeProxmox([{
+      method: "GET",
+      path: "/api2/json/cluster/log?max=50",
+      status: 200,
+      body: [{ msg: `Authorization: PVEAPIToken=${env.PROXMOX_TOKEN_ID}=${env.PROXMOX_TOKEN_SECRET}` }],
+    }]);
+    const url = await start({ PROXMOX_URL: fake.baseUrl });
+    const { client } = await connect(url);
+    const reply = await client.callTool({ name: "proxmox_cluster_log", arguments: {} });
+    expect(reply.content).toEqual([{ type: "text", text: expect.stringContaining(
+      '"msg": "Authorization: PVEAPIToken=REDACTED=REDACTED"',
+    ) }]);
+  });
+
   it("exposes only liveness without authentication", async () => {
     const response = await fetch(`${await start()}/healthz`);
     expect(response.status).toBe(200);

@@ -231,10 +231,10 @@ export async function createHttpServer(): Promise<HttpServerHandle> {
   };
 }
 
-export async function startHttpServer(): Promise<void> {
+export async function startHttpServer(log: (message: string) => void = console.error): Promise<void> {
   const http = await createHttpServer();
   const host = http.host.includes(":") ? `[${http.host}]` : http.host;
-  console.error(`proxmox-mcp HTTP listening on http://${host}:${http.port}/mcp`);
+  log(`proxmox-mcp HTTP listening on http://${host}:${http.port}/mcp`);
   const shutdown = () => {
     void http.close().then(() => {
       process.off("SIGTERM", shutdown);

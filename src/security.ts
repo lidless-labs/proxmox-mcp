@@ -22,18 +22,31 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function registerSecret(s: string): void {
+export function registerSecret(s: string, warn: (message: string) => void = console.error): void {
   if (!s || s.length === 0) return;
   SECRETS.add(s);
   if (s.length < MIN_SUBSTRING_LENGTH && !warnedShortSecret) {
     warnedShortSecret = true;
     // stderr only: stdout is the MCP protocol channel.
-    console.error(
+    warn(
       `proxmox-mcp: a registered secret is shorter than ${MIN_SUBSTRING_LENGTH} characters. ` +
         "It is still redacted, but only where it appears as a standalone value. " +
         "If this is PROXMOX_TOKEN_SECRET, check that it was not truncated.",
     );
   }
+}
+
+export function registerProxmoxCredentials(
+  tokenId?: string,
+  tokenSecret?: string,
+  warn: (message: string) => void = console.error,
+): void {
+  let warning: string | undefined;
+  const captureWarning = (message: string) => { warning = message; };
+  if (tokenId) registerSecret(tokenId, captureWarning);
+  if (tokenSecret) registerSecret(tokenSecret, captureWarning);
+  if (tokenId && tokenSecret) registerSecret(`PVEAPIToken=${tokenId}=${tokenSecret}`, captureWarning);
+  if (warning) warn(warning);
 }
 
 // Results are serialized to JSON before they are masked, so a secret containing a quote,
