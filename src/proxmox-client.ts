@@ -5,6 +5,11 @@ export interface ProxmoxClientOptions {
   requestTimeoutMs?: number;
 }
 
+export interface ProxmoxRequestOptions {
+  timeoutMs?: number;
+  retry?: boolean;
+}
+
 export class ProxmoxClientError extends Error {
   constructor(public status: number, message: string) {
     super(`Proxmox ${status}: ${message}`);
@@ -29,7 +34,7 @@ export interface ClientInstanceConfig {
 export class ProxmoxClient {
   private authHeader: string;
   private retryDelayMs: number;
-  private requestTimeoutMs: number;
+  readonly requestTimeoutMs: number;
   usesInsecureTls: boolean;
 
   constructor(private cfg: ClientInstanceConfig, opts: ProxmoxClientOptions = {}) {
@@ -39,8 +44,8 @@ export class ProxmoxClient {
     this.usesInsecureTls = cfg.tlsInsecure && cfg.url.startsWith("https://");
   }
 
-  async get<T = unknown>(path: string): Promise<T> {
-    return this.request<T>("GET", path);
+  async get<T = unknown>(path: string, options?: ProxmoxRequestOptions): Promise<T> {
+    return this.request<T>("GET", path, undefined, options);
   }
 
   async post<T = unknown>(path: string, body: unknown): Promise<T> {
@@ -55,7 +60,7 @@ export class ProxmoxClient {
     return this.request<T>("DELETE", path);
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async request<T>(method: string, path: string, body?: unknown, options?: ProxmoxRequestOptions): Promise<T> {
     const url = this.cfg.url + "/api2/json" + path;
     const headers: Record<string, string> = { authorization: this.authHeader };
     let bodyStr: string | undefined;
@@ -84,7 +89,9 @@ export class ProxmoxClient {
       }
     }
     let lastErr: unknown;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const requestTimeoutMs = options?.timeoutMs ?? this.requestTimeoutMs;
+    const maxAttempts = options?.retry === false ? 1 : 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const controller = new AbortController();
       let timedOut = false;
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -94,7 +101,7 @@ export class ProxmoxClient {
             timedOut = true;
             controller.abort();
             reject(new Error("request deadline exceeded"));
-          }, this.requestTimeoutMs);
+          }, requestTimeoutMs);
         });
         return await Promise.race([
           this.requestAttempt<T>(url, method, headers, bodyStr, controller.signal),
@@ -106,7 +113,7 @@ export class ProxmoxClient {
           const writeOutcome = method === "GET"
             ? ""
             : "; outcome is unknown, check proxmox_recent_tasks before retrying";
-          lastErr = new ProxmoxUnreachableError(`request timed out after ${this.requestTimeoutMs} ms${writeOutcome}`);
+          lastErr = new ProxmoxUnreachableError(`request timed out after ${requestTimeoutMs} ms${writeOutcome}`);
           if (method !== "GET" || attempt > 0) throw lastErr;
         } else if (e instanceof ProxmoxUnreachableError) {
           lastErr = e;
@@ -118,7 +125,7 @@ export class ProxmoxClient {
       } finally {
         if (timeoutId !== undefined) clearTimeout(timeoutId);
       }
-      if (attempt === 0) await sleep(this.retryDelayMs);
+      if (attempt + 1 < maxAttempts) await sleep(this.retryDelayMs);
     }
     throw lastErr ?? new ProxmoxUnreachableError("unknown");
   }
@@ -181,6 +188,10 @@ function nodeRequest(
       { method, headers: requestHeaders, rejectUnauthorized },
       (res) => {
         const chunks: Buffer[] = [];
+        res.on("error", reject);
+        res.on("close", () => {
+          if (!res.complete) reject(new Error("response closed before completion"));
+        });
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
         res.on("end", () => {
           const text = Buffer.concat(chunks).toString("utf8");

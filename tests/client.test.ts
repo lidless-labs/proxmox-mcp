@@ -15,11 +15,11 @@ describe("ProxmoxClient", () => {
     ], tlsInsecure);
     const c = new ProxmoxClient(
       { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure },
-      { requestTimeoutMs: 30, retryDelayMs: 5 },
+      { requestTimeoutMs: 250, retryDelayMs: 10 },
     );
     const started = Date.now();
-    await expect(c.get("/version")).rejects.toThrow("timed out after 30 ms");
-    expect(Date.now() - started).toBeLessThan(300);
+    await expect(c.get("/version")).rejects.toThrow("timed out after 250 ms");
+    expect(Date.now() - started).toBeLessThan(2000);
     expect(fake.requests).toHaveLength(2);
   });
 
@@ -32,9 +32,9 @@ describe("ProxmoxClient", () => {
     ], tlsInsecure);
     const c = new ProxmoxClient(
       { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure },
-      { requestTimeoutMs: 30, retryDelayMs: 5 },
+      { requestTimeoutMs: 250, retryDelayMs: 10 },
     );
-    await expect(c.get("/version")).rejects.toThrow("timed out after 30 ms");
+    await expect(c.get("/version")).rejects.toThrow("timed out after 250 ms");
     expect(fake.requests).toHaveLength(2);
   });
 
@@ -55,6 +55,37 @@ describe("ProxmoxClient", () => {
     expect(error.message).not.toContain("secret");
     expect(error.message).not.toContain(fake.baseUrl);
     expect(fake.requests).toHaveLength(1);
+  });
+
+  it("does not retry a timed-out DELETE", async () => {
+    fake = await startFakeProxmox([
+      { method: "DELETE", path: "/api2/json/nodes/pve/lxc/100", status: 200, body: null, stall: "before-headers" },
+    ]);
+    const c = new ProxmoxClient(
+      { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure: false },
+      { requestTimeoutMs: 30, retryDelayMs: 5 },
+    );
+    await expect(c.delete("/nodes/pve/lxc/100")).rejects.toThrow(/outcome is unknown.*proxmox_recent_tasks/i);
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  it("reports a dropped insecure-TLS response body as a connection failure", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/version", status: 200, body: null, stall: "drop-body" },
+    ], true);
+    const c = new ProxmoxClient(
+      { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure: true },
+      { requestTimeoutMs: 500, retryDelayMs: 5 },
+    );
+    const started = Date.now();
+    const error = await c.get("/version").then(
+      () => { throw new Error("expected response body to be dropped"); },
+      (reason: unknown) => reason as Error,
+    );
+    expect(error).toBeInstanceOf(ProxmoxUnreachableError);
+    expect(error.message).not.toContain("timed out after");
+    expect(Date.now() - started).toBeLessThan(400);
+    expect(fake.requests).toHaveLength(2);
   });
 
   it("sends PVEAPIToken auth header", async () => {

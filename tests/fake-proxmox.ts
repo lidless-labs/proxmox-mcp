@@ -16,7 +16,7 @@ export interface FakeRoute {
   path: string;
   status: number;
   body: unknown;
-  stall?: "before-headers" | "body";
+  stall?: "before-headers" | "body" | "drop-body";
   once?: boolean;
 }
 
@@ -37,16 +37,20 @@ export async function startFakeProxmox(routes: FakeRoute[] = [], tlsInsecure = f
     close: () => Promise.resolve(),
   };
   const handler = (req: IncomingMessage, res: ServerResponse) => {
+    const captured: CapturedRequest = {
+      method: req.method ?? "GET",
+      path: req.url ?? "/",
+      authHeader: req.headers.authorization ?? null,
+      contentType: req.headers["content-type"] ?? null,
+      body: "",
+    };
+    fake.requests.push(captured);
     let body = "";
-    req.on("data", (c) => { body += c; });
+    req.on("data", (c) => {
+      body += c;
+      captured.body = body;
+    });
     req.on("end", () => {
-      fake.requests.push({
-        method: req.method ?? "GET",
-        path: req.url ?? "/",
-        authHeader: req.headers.authorization ?? null,
-        contentType: req.headers["content-type"] ?? null,
-        body,
-      });
       const routeIndex = fake.routes.findIndex((r) => r.method === req.method && r.path === req.url);
       const route = fake.routes[routeIndex];
       if (!route) {
@@ -62,6 +66,13 @@ export async function startFakeProxmox(routes: FakeRoute[] = [], tlsInsecure = f
         res.write('{"data":');
         return;
       }
+      if (route.stall === "drop-body") {
+        res.writeHead(route.status, { "content-type": "application/json", "transfer-encoding": "chunked" });
+        res.flushHeaders();
+        res.write('{"data":');
+        setTimeout(() => res.destroy(), 20);
+        return;
+      }
       res.statusCode = route.status;
       res.setHeader("content-type", "application/json");
       res.end(typeof route.body === "string" ? route.body : JSON.stringify(route.body));
@@ -75,7 +86,7 @@ export async function startFakeProxmox(routes: FakeRoute[] = [], tlsInsecure = f
     : createServer(handler);
   await new Promise<void>((r) => server.listen(0, () => r()));
   const port = (server.address() as AddressInfo).port;
-  fake.baseUrl = `${tlsInsecure ? "https" : "http"}://localhost:${port}`;
+  fake.baseUrl = `${tlsInsecure ? "https" : "http"}://127.0.0.1:${port}`;
   fake.close = () => new Promise<void>((r) => server.close(() => r()));
   return fake;
 }

@@ -153,11 +153,14 @@ describe("resolveConfig input validation", () => {
   });
 
   it("parses PROXMOX_REQUEST_TIMEOUT_MS and rejects non-integer or out-of-range values", () => {
-    expect(resolveConfig({ ...base, PROXMOX_REQUEST_TIMEOUT_MS: "1200" }).requestTimeoutMs).toBe(1200);
-    for (const value of ["abc", "500", "0", "1000.5", "-1"]) {
+    for (const value of ["1000", "1200", "300000"]) {
+      expect(resolveConfig({ ...base, PROXMOX_REQUEST_TIMEOUT_MS: value }).requestTimeoutMs).toBe(Number(value));
+    }
+    for (const value of ["abc", "500", "300001", "0", "1000.5", "-1"]) {
       expect(() => resolveConfig({ ...base, PROXMOX_REQUEST_TIMEOUT_MS: value })).toThrow(
         /PROXMOX_REQUEST_TIMEOUT_MS.*integer.*1000.*300000/i,
       );
     }
+    expect(resolveConfig({ ...base, PROXMOX_REQUEST_TIMEOUT_MS: "" }).requestTimeoutMs).toBe(30000);
   });
 });

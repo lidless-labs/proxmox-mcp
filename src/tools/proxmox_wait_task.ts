@@ -42,11 +42,19 @@ export function createProxmoxWaitTaskTool(getClient: ClientFactory) {
       const client = getClient();
       let polls = 0;
       let lastStatus: TaskStatus | null = null;
-      while (Date.now() <= deadline) {
+      while (Date.now() < deadline) {
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) break;
         polls += 1;
-        lastStatus = await client.get<TaskStatus>(
-          `/nodes/${node}/tasks/${encodeURIComponent(args.upid)}/status`,
-        );
+        try {
+          lastStatus = await client.get<TaskStatus>(
+            `/nodes/${node}/tasks/${encodeURIComponent(args.upid)}/status`,
+            { timeoutMs: Math.min(client.requestTimeoutMs, remainingMs), retry: false },
+          );
+        } catch (error) {
+          if (Date.now() >= deadline) break;
+          throw error;
+        }
         if (lastStatus.status === "stopped" || lastStatus.exitstatus) {
           return jsonToolResult({ upid: args.upid, node, done: true, polls, status: lastStatus });
         }

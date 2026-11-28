@@ -118,7 +118,7 @@ Global options:
   --help, -h                   Show help
 
 Environment:
-  PROXMOX_URL, PROXMOX_TOKEN_ID, PROXMOX_TOKEN_SECRET, PROXMOX_TLS_INSECURE
+  PROXMOX_URL, PROXMOX_TOKEN_ID, PROXMOX_TOKEN_SECRET, PROXMOX_TLS_INSECURE, PROXMOX_REQUEST_TIMEOUT_MS
 
 This CLI is read-only. Lifecycle, snapshot, backup, and exec operations stay in the MCP server.`;
 
