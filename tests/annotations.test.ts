@@ -99,6 +99,7 @@ describe("tool annotations", () => {
       tokenId: "u@pam!t",
       tokenSecret: "example-secret-value",
       tlsInsecure: false,
+      requestTimeoutMs: 30000,
       ssh: { host: "pve.example", port: 22, user: "root", keyPath: "/k", vmUser: "root", vmKeyPath: "/k" },
     });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

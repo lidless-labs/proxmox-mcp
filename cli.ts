@@ -118,7 +118,7 @@ Global options:
   --help, -h                   Show help
 
 Environment:
-  PROXMOX_URL, PROXMOX_TOKEN_ID, PROXMOX_TOKEN_SECRET, PROXMOX_TLS_INSECURE
+  PROXMOX_URL, PROXMOX_TOKEN_ID, PROXMOX_TOKEN_SECRET, PROXMOX_TLS_INSECURE, PROXMOX_REQUEST_TIMEOUT_MS
 
 This CLI is read-only. Lifecycle, snapshot, backup, and exec operations stay in the MCP server.`;
 
@@ -323,7 +323,10 @@ if (isEntrypoint) {
   run(process.argv.slice(2), {
     out: (s) => process.stdout.write(`${s}\n`),
     err: (s) => process.stderr.write(`${s}\n`),
-    makeClient: () => new ProxmoxClient(resolveConfig(process.env)),
+    makeClient: () => {
+      const cfg = resolveConfig(process.env);
+      return new ProxmoxClient(cfg, { requestTimeoutMs: cfg.requestTimeoutMs });
+    },
     serve: startServer,
   })
     .then((code) => {

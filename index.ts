@@ -43,7 +43,7 @@ function makeFactory(cfg: ProxmoxConfig) {
   registerSecret(cfg.tokenId);
   registerSecret(cfg.tokenSecret);
   registerSecret(`PVEAPIToken=${cfg.tokenId}=${cfg.tokenSecret}`);
-  return () => new ProxmoxClient(cfg);
+  return () => new ProxmoxClient(cfg, { requestTimeoutMs: cfg.requestTimeoutMs });
 }
 
 export default definePluginEntry({

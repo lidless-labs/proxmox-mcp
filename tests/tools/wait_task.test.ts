@@ -27,8 +27,48 @@ describe("proxmox_wait_task", () => {
     expect(payload.polls).toBe(1);
   });
 
+  it("keeps polling when the task outlasts the per-request timeout", async () => {
+    const path = `/api2/json/nodes/pve/tasks/${encodeURIComponent(UPID)}/status`;
+    fake = await startFakeProxmox([
+      { method: "GET", path, status: 200, body: { data: { upid: UPID, status: "running" } }, once: true },
+      { method: "GET", path, status: 200, body: { data: { upid: UPID, status: "stopped", exitstatus: "OK" } }, once: true },
+    ]);
+    const tool = createProxmoxWaitTaskTool(
+      () => new ProxmoxClient(
+        { url: fake!.baseUrl, tokenId: "u@pam!t", tokenSecret: "s", tlsInsecure: false },
+        { requestTimeoutMs: 100 },
+      ),
+    );
+    const r = await tool.execute("t", { upid: UPID, timeoutSeconds: 1, intervalMs: 150 });
+    const payload = JSON.parse(r.content[0].text);
+    expect(payload.done).toBe(true);
+    expect(payload.polls).toBe(2);
+    expect(fake.requests).toHaveLength(2);
+  });
+
+  it("caps a stalled poll at the remaining wait timeout", async () => {
+    const path = `/api2/json/nodes/pve/tasks/${encodeURIComponent(UPID)}/status`;
+    fake = await startFakeProxmox([
+      { method: "GET", path, status: 200, body: null, stall: "before-headers" },
+    ]);
+    const tool = createProxmoxWaitTaskTool(
+      () => new ProxmoxClient(
+        { url: fake!.baseUrl, tokenId: "u@pam!t", tokenSecret: "s", tlsInsecure: false },
+        { requestTimeoutMs: 1100, retryDelayMs: 10 },
+      ),
+    );
+    const started = Date.now();
+    const r = await tool.execute("t", { upid: UPID, timeoutSeconds: 1, intervalMs: 100 });
+    const payload = JSON.parse(r.content[0].text);
+    expect(payload.done).toBe(false);
+    expect(payload.polls).toBe(1);
+    expect(Date.now() - started).toBeLessThan(1400);
+    expect(fake.requests).toHaveLength(1);
+  });
+
   it("returns done:false on timeout with the last status", async () => {
     const client = {
+      requestTimeoutMs: 30000,
       get: async () => ({ upid: UPID, status: "running" }),
     } as unknown as ProxmoxClient;
     const tool = createProxmoxWaitTaskTool(() => client);

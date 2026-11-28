@@ -145,6 +145,7 @@ describe("deferred search results get the same treatment", () => {
       tokenId: "u@pam!t",
       tokenSecret: "example-secret-value",
       tlsInsecure: false,
+      requestTimeoutMs: 30000,
       ssh: { host: "pve.example", port: 22, user: "root", keyPath: "/k", vmUser: "root", vmKeyPath: "/k" },
     });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -206,6 +207,7 @@ describe("error results get the same bound", () => {
       tokenId: "u@pam!t",
       tokenSecret: "example-secret-value",
       tlsInsecure: false,
+      requestTimeoutMs: 30000,
       ssh: { host: "pve.example", port: 22, user: "root", keyPath: "/k", vmUser: "root", vmKeyPath: "/k" },
     });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -242,6 +244,7 @@ describe("server applies the result bound end to end", () => {
       tokenId: "u@pam!t",
       tokenSecret: "example-secret-value",
       tlsInsecure: false,
+      requestTimeoutMs: 30000,
       ssh: { host: "pve.example", port: 22, user: "root", keyPath: "/k", vmUser: "root", vmKeyPath: "/k" },
     });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

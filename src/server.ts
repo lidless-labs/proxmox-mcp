@@ -28,7 +28,7 @@ registerSecret(cfg.tokenId);
 registerSecret(cfg.tokenSecret);
 registerSecret(`PVEAPIToken=${cfg.tokenId}=${cfg.tokenSecret}`);
 
-const getClient = () => new ProxmoxClient(cfg);
+const getClient = () => new ProxmoxClient(cfg, { requestTimeoutMs: cfg.requestTimeoutMs });
 
 const hostCfg = {
   host: cfg.ssh.host,

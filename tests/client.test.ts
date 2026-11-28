@@ -6,6 +6,88 @@ let fake: FakeProxmox | null = null;
 afterEach(async () => { if (fake) await fake.close(); fake = null; });
 
 describe("ProxmoxClient", () => {
+  it.each([
+    { transport: "fetch", tlsInsecure: false },
+    { transport: "insecure TLS", tlsInsecure: true },
+  ])("times out stalled headers with $transport and retries GET once", async ({ tlsInsecure }) => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/version", status: 200, body: null, stall: "before-headers" },
+    ], tlsInsecure);
+    const c = new ProxmoxClient(
+      { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure },
+      { requestTimeoutMs: 250, retryDelayMs: 10 },
+    );
+    const started = Date.now();
+    await expect(c.get("/version")).rejects.toThrow("timed out after 250 ms");
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(fake.requests).toHaveLength(2);
+  });
+
+  it.each([
+    { transport: "fetch", tlsInsecure: false },
+    { transport: "insecure TLS", tlsInsecure: true },
+  ])("times out a stalled response body with $transport", async ({ tlsInsecure }) => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/version", status: 200, body: null, stall: "body" },
+    ], tlsInsecure);
+    const c = new ProxmoxClient(
+      { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure },
+      { requestTimeoutMs: 250, retryDelayMs: 10 },
+    );
+    await expect(c.get("/version")).rejects.toThrow("timed out after 250 ms");
+    expect(fake.requests).toHaveLength(2);
+  });
+
+  it("does not retry a timed-out POST and explains the unknown outcome", async () => {
+    fake = await startFakeProxmox([
+      { method: "POST", path: "/api2/json/nodes/pve/lxc", status: 200, body: null, stall: "before-headers" },
+    ]);
+    const c = new ProxmoxClient(
+      { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure: false },
+      { requestTimeoutMs: 250, retryDelayMs: 5 },
+    );
+    const error = await c.post("/nodes/pve/lxc", { vmid: 100 }).then(
+      () => { throw new Error("expected POST request to time out"); },
+      (reason: unknown) => reason as Error,
+    );
+    expect(error).toBeInstanceOf(ProxmoxUnreachableError);
+    expect(error.message).toMatch(/timed out after 250 ms.*outcome is unknown.*proxmox_recent_tasks/i);
+    expect(error.message).not.toContain("secret");
+    expect(error.message).not.toContain(fake.baseUrl);
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  it("does not retry a timed-out DELETE", async () => {
+    fake = await startFakeProxmox([
+      { method: "DELETE", path: "/api2/json/nodes/pve/lxc/100", status: 200, body: null, stall: "before-headers" },
+    ]);
+    const c = new ProxmoxClient(
+      { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure: false },
+      { requestTimeoutMs: 250, retryDelayMs: 5 },
+    );
+    await expect(c.delete("/nodes/pve/lxc/100")).rejects.toThrow(/outcome is unknown.*proxmox_recent_tasks/i);
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  it("reports a dropped insecure-TLS response body as a connection failure", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/version", status: 200, body: null, stall: "drop-body" },
+    ], true);
+    const c = new ProxmoxClient(
+      { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure: true },
+      { requestTimeoutMs: 500, retryDelayMs: 5 },
+    );
+    const started = Date.now();
+    const error = await c.get("/version").then(
+      () => { throw new Error("expected response body to be dropped"); },
+      (reason: unknown) => reason as Error,
+    );
+    expect(error).toBeInstanceOf(ProxmoxUnreachableError);
+    expect(error.message).not.toContain("timed out after");
+    expect(Date.now() - started).toBeLessThan(400);
+    expect(fake.requests).toHaveLength(2);
+  });
+
   it("sends PVEAPIToken auth header", async () => {
     fake = await startFakeProxmox([
       { method: "GET", path: "/api2/json/version", status: 200, body: { data: { version: "9.1.6" } } },
