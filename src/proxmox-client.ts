@@ -1,4 +1,32 @@
 import { request as httpsRequest } from "node:https";
+import { gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
+
+// Bounds for the insecure-TLS request path, well above the tool output cap.
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+const MAX_DECODED_BYTES = 16 * 1024 * 1024;
+
+export function decodeBody(body: Buffer, header: string | undefined): Buffer {
+  if (body.length === 0 || !header) return body;
+  // Content-Encoding lists codings in the order applied, so undo them in reverse.
+  const codings = header.split(",").map((value) => value.trim().toLowerCase()).filter(Boolean).reverse();
+  let decoded = body;
+  for (const coding of codings) {
+    if (coding === "identity") continue;
+    if (coding === "gzip" || coding === "x-gzip") {
+      decoded = gunzipSync(decoded, { maxOutputLength: MAX_DECODED_BYTES });
+    } else if (coding === "deflate") {
+      try {
+        decoded = inflateSync(decoded, { maxOutputLength: MAX_DECODED_BYTES });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "Z_DATA_ERROR") throw error;
+        decoded = inflateRawSync(decoded, { maxOutputLength: MAX_DECODED_BYTES });
+      }
+    } else {
+      throw new Error(`unsupported content-encoding: ${coding}`);
+    }
+  }
+  return decoded;
+}
 
 export interface ProxmoxClientOptions {
   retryDelayMs?: number;
@@ -188,17 +216,29 @@ function nodeRequest(
       { method, headers: requestHeaders, rejectUnauthorized },
       (res) => {
         const chunks: Buffer[] = [];
+        let received = 0;
         res.on("error", reject);
         res.on("close", () => {
           if (!res.complete) reject(new Error("response closed before completion"));
         });
-        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("data", (chunk: Buffer) => {
+          received += chunk.length;
+          if (received > MAX_RESPONSE_BYTES) {
+            req.destroy(new Error("response exceeded size limit"));
+            return;
+          }
+          chunks.push(chunk);
+        });
         res.on("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
-          resolve({
-            status: res.statusCode ?? 0,
-            text: async () => text,
-          });
+          try {
+            const text = decodeBody(Buffer.concat(chunks), res.headers["content-encoding"]).toString("utf8");
+            resolve({
+              status: res.statusCode ?? 0,
+              text: async () => text,
+            });
+          } catch (error) {
+            reject(error);
+          }
         });
       },
     );

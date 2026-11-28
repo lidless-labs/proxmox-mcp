@@ -91,6 +91,8 @@ export { createProxmoxListSdnVnetsTool } from "./proxmox_list_sdn_vnets.ts";
 export { createProxmoxListMetricServersTool } from "./proxmox_list_metric_servers.ts";
 export { createProxmoxGetClusterOptionsTool } from "./proxmox_get_cluster_options.ts";
 export { createProxmoxClusterLogTool } from "./proxmox_cluster_log.ts";
+export { createProxmoxNodeJournalTool } from "./proxmox_node_journal.ts";
+export { createProxmoxFirewallLogTool } from "./proxmox_firewall_log.ts";
 export { createProxmoxAddHaResourceTool } from "./proxmox_add_ha_resource.ts";
 export { createProxmoxDeleteHaResourceTool } from "./proxmox_delete_ha_resource.ts";
 export { createProxmoxCreateReplicationTool } from "./proxmox_create_replication.ts";
