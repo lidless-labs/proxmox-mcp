@@ -14,7 +14,7 @@ const NOOP_SSH: SshExecutor = {
 const VM_DEFAULTS = { vmUser: "root", vmKeyPath: "/k" };
 
 describe("integration", () => {
-  it("all 99 tools register with unique names", () => {
+  it("all 102 tools register with unique names", () => {
     const dummy = () =>
       new ProxmoxClient({ url: "http://x", tokenId: "u@pam!t", tokenSecret: "s", tlsInsecure: false });
     const ssh = () => NOOP_SSH;
@@ -96,6 +96,9 @@ describe("integration", () => {
       toolFactories.createProxmoxListAclTool(dummy),
       toolFactories.createProxmoxListPoolsTool(dummy),
       toolFactories.createProxmoxListTokensTool(dummy),
+      toolFactories.createProxmoxListTfaTool(dummy),
+      toolFactories.createProxmoxListGroupsTool(dummy),
+      toolFactories.createProxmoxListAuthDomainsTool(dummy),
       toolFactories.createProxmoxSetAclTool(dummy),
       toolFactories.createProxmoxCreateTokenTool(dummy),
       toolFactories.createProxmoxDeleteTokenTool(dummy),
@@ -119,9 +122,9 @@ describe("integration", () => {
       toolFactories.createProxmoxCreateReplicationTool(dummy),
       toolFactories.createProxmoxDeleteReplicationTool(dummy),
     ];
-    expect(created).toHaveLength(99);
+    expect(created).toHaveLength(102);
     const names = created.map((t) => t.name);
-    expect(new Set(names).size).toBe(99);
+    expect(new Set(names).size).toBe(102);
     for (const n of names) expect(n).toMatch(/^proxmox_/);
   });
 

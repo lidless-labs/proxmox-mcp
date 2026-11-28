@@ -5,6 +5,9 @@ import {
   createProxmoxListUsersTool,
   createProxmoxListAclTool,
   createProxmoxListTokensTool,
+  createProxmoxListTfaTool,
+  createProxmoxListGroupsTool,
+  createProxmoxListAuthDomainsTool,
   createProxmoxSetAclTool,
   createProxmoxCreateTokenTool,
   createProxmoxDeleteTokenTool,
@@ -14,12 +17,92 @@ import {
 } from "../../src/tools/index.ts";
 import { WriteGateError } from "../../src/gates.ts";
 import { ToolInputError } from "../../src/tools/_util.ts";
+import { registerSecret, _resetForTests } from "../../src/security.ts";
 
 let fake: FakeProxmox | null = null;
-afterEach(async () => { if (fake) await fake.close(); fake = null; });
+afterEach(async () => { if (fake) await fake.close(); fake = null; _resetForTests(); });
 const client = () => new ProxmoxClient({ url: fake!.baseUrl, tokenId: "u@pam!t", tokenSecret: "s", tlsInsecure: false });
 
 describe("access reads", () => {
+  it("lists TFA using only documented fields and redacts registered secrets", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/tfa", status: 200, body: { data: [
+        { userid: "alice@pve", entries: [
+          { id: "totp1", type: "totp", description: "phone-TOTP-SEED-SENSITIVE", created: 123, enable: true, secret: "unexpected-seed" },
+          { id: "key1", type: "webauthn", description: "security key", created: 124, credential: "unexpected-credential" },
+        ], "totp-locked": false, "tfa-locked-until": 0, secret: "unexpected-top-level" }, // <!-- content-guard: allow secret/api-key-assignment -->
+        { userid: "bob@pve", entries: [] },
+      ] } },
+    ]);
+    registerSecret("TOTP-SEED-SENSITIVE");
+    const payload = JSON.parse((await createProxmoxListTfaTool(client).execute()).content[0].text);
+    expect(payload.users).toEqual([
+      { userid: "alice@pve", entries: [
+        { id: "totp1", type: "totp", description: "phone-REDACTED", created: 123, enable: true },
+        { id: "key1", type: "webauthn", description: "security key", created: 124 },
+      ], "totp-locked": false, "tfa-locked-until": 0 },
+      { userid: "bob@pve", entries: [] },
+    ]);
+    expect(JSON.stringify(payload)).not.toMatch(/secret|credential/);
+  });
+
+  it("lists an empty TFA response", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/tfa", status: 200, body: { data: [] } },
+    ]);
+    expect(JSON.parse((await createProxmoxListTfaTool(client).execute()).content[0].text)).toEqual({ count: 0, users: [] });
+  });
+
+  it("uses the per-user TFA endpoint and returns only documented entry fields", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/tfa/alice%40pve", status: 200, body: { data: [
+        { id: "key1", type: "u2f", description: "key", created: 456, enable: false, recovery: ["hidden"] },
+      ] } },
+    ]);
+    const payload = JSON.parse((await createProxmoxListTfaTool(client).execute("t", { userid: "alice@pve" })).content[0].text);
+    expect(payload).toEqual({ userid: "alice@pve", count: 1, entries: [
+      { id: "key1", type: "u2f", description: "key", created: 456, enable: false },
+    ] });
+    expect(fake.requests[0].path).toBe("/api2/json/access/tfa/alice%40pve");
+  });
+
+  it("validates a TFA userid before making a request", async () => {
+    fake = await startFakeProxmox([]);
+    await expect(createProxmoxListTfaTool(client).execute("t", { userid: "x/y" })).rejects.toThrow(ToolInputError);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it("surfaces the existing client error for a forbidden TFA read", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/tfa", status: 403, body: { message: "permission check failed" } },
+    ]);
+    await expect(createProxmoxListTfaTool(client).execute()).rejects.toThrow("permission check failed");
+  });
+
+  it("lists groups with users split into arrays and defaults missing users to empty", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/groups", status: 200, body: { data: [
+        { groupid: "operators", comment: "Operators", users: "alice@pve,bob@pve", secret: "unexpected" },
+        { groupid: "empty" },
+      ] } },
+    ]);
+    const payload = JSON.parse((await createProxmoxListGroupsTool(client).execute()).content[0].text);
+    expect(payload.groups).toEqual([
+      { groupid: "operators", comment: "Operators", users: ["alice@pve", "bob@pve"] },
+      { groupid: "empty", users: [] },
+    ]);
+  });
+
+  it("lists authentication domains without unlisted fields", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/domains", status: 200, body: { data: [
+        { realm: "ldap", type: "ldap", comment: "Directory", tfa: "oath", bind_dn: "cn=admin", bind_password: "hidden" },
+      ] } },
+    ]);
+    const payload = JSON.parse((await createProxmoxListAuthDomainsTool(client).execute()).content[0].text);
+    expect(payload.domains).toEqual([{ realm: "ldap", type: "ldap", comment: "Directory", tfa: "oath" }]);
+    expect(JSON.stringify(payload)).not.toMatch(/bind_password|bind_dn/);
+  });
   it("lists users", async () => {
     fake = await startFakeProxmox([
       { method: "GET", path: "/api2/json/access/users", status: 200, body: { data: [{ userid: "root@pam" }] } },
