@@ -6,6 +6,10 @@ All notable changes to proxmox-mcp are documented here. The format is based on [
 
 ## [Unreleased]
 
+### Added
+
+- `proxmox_list_unprotected_guests` lists guests not covered by any enabled backup job through Proxmox's `/cluster/backup-info/not-backed-up` endpoint.
+
 ### Fixed
 
 - Tool annotations: `tools/list` now reports `destructiveHint: true` for the safe-write tools that execute commands, write files, stop, reset, reboot or suspend workloads, delete pools, tokens, backup jobs, firewall rules, HA resources and replication jobs, or change credentials, permissions, firewall state, disk placement or guest configuration. The four confirm-gated guest reads report `readOnlyHint: true`. `idempotentHint` is set where it holds, and `openWorldHint` is stated on every tool. Gates and tiers are unchanged.

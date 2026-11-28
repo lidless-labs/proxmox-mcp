@@ -160,6 +160,10 @@
     "description": "List scheduled backup (vzdump) jobs (GET /cluster/backup): id, schedule, target storage, selection, and enabled state. Tier-1 read."
   },
   {
+    "name": "proxmox_list_unprotected_guests",
+    "description": "List guests not covered by any enabled backup job (GET /cluster/backup-info/not-backed-up). Proxmox resolves all, vmid, pool, and exclude selectors. Requires Sys.Audit on /. Tier-1 read."
+  },
+  {
     "name": "proxmox_list_backups",
     "description": "List backup volumes on a node. Walks each backup-capable storage via GET /nodes/{node}/storage/{storage}/content?content=backup. Optionally filter by vmid."
   },
