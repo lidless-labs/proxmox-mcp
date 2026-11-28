@@ -70,11 +70,8 @@ describe("proxmox_list_unprotected_guests", () => {
       },
     ]);
 
-    await expect(createProxmoxListUnprotectedGuestsTool(client).execute()).rejects.toEqual(
-      expect.objectContaining({
-        constructor: ProxmoxClientError,
-        message: "Proxmox 403: Permission check failed on /",
-      }),
-    );
+    const result = createProxmoxListUnprotectedGuestsTool(client).execute();
+    await expect(result).rejects.toBeInstanceOf(ProxmoxClientError);
+    await expect(result).rejects.toThrow("Proxmox 403: Permission check failed on /");
   });
 });

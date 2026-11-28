@@ -17,7 +17,7 @@ export function createProxmoxListUnprotectedGuestsTool(getClient: ClientFactory)
     name: NAME,
     label: "proxmox: list unprotected guests",
     description:
-      "List guests not covered by any enabled backup job (GET /cluster/backup-info/not-backed-up). Proxmox resolves all, vmid, pool, and exclude selectors. Requires Sys.Audit on /. Tier-1 read.",
+      "List guests Proxmox reports not covered by any backup job; disabled jobs still count as coverage (GET /cluster/backup-info/not-backed-up). Proxmox resolves all, vmid, pool, and exclude selectors. Results include only guests the token holds VM.Audit on. Requires Sys.Audit on /. Tier-1 read.",
     parameters: Schema,
     execute: async () => {
       const guests = await getClient().get<UnprotectedGuest[]>("/cluster/backup-info/not-backed-up");
