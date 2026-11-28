@@ -2,6 +2,7 @@ import { request as httpsRequest } from "node:https";
 
 export interface ProxmoxClientOptions {
   retryDelayMs?: number;
+  requestTimeoutMs?: number;
 }
 
 export class ProxmoxClientError extends Error {
@@ -28,11 +29,13 @@ export interface ClientInstanceConfig {
 export class ProxmoxClient {
   private authHeader: string;
   private retryDelayMs: number;
+  private requestTimeoutMs: number;
   usesInsecureTls: boolean;
 
   constructor(private cfg: ClientInstanceConfig, opts: ProxmoxClientOptions = {}) {
     this.authHeader = `PVEAPIToken=${cfg.tokenId}=${cfg.tokenSecret}`;
     this.retryDelayMs = opts.retryDelayMs ?? 1000;
+    this.requestTimeoutMs = opts.requestTimeoutMs ?? 30000;
     this.usesInsecureTls = cfg.tlsInsecure && cfg.url.startsWith("https://");
   }
 
@@ -82,30 +85,65 @@ export class ProxmoxClient {
     }
     let lastErr: unknown;
     for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController();
+      let timedOut = false;
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
       try {
-        const res = await this.fetchUrl(url, method, headers, bodyStr);
-        if (res.status >= 200 && res.status < 300) {
-          const text = await res.text();
-          if (!text) return undefined as T;
-          const parsed = JSON.parse(text);
-          return (parsed && typeof parsed === "object" && "data" in parsed ? parsed.data : parsed) as T;
-        }
-        if ([502, 503, 504].includes(res.status)) {
-          lastErr = new ProxmoxUnreachableError(`HTTP ${res.status}`);
-          if (attempt === 0) await sleep(this.retryDelayMs);
-          continue;
-        }
-        const errText = await res.text();
-        let msg = errText;
-        try { msg = (JSON.parse(errText) as { message?: string }).message ?? errText; } catch {}
-        throw new ProxmoxClientError(res.status, msg);
+        const deadline = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+            reject(new Error("request deadline exceeded"));
+          }, this.requestTimeoutMs);
+        });
+        return await Promise.race([
+          this.requestAttempt<T>(url, method, headers, bodyStr, controller.signal),
+          deadline,
+        ]);
       } catch (e) {
         if (e instanceof ProxmoxClientError) throw e;
-        lastErr = new ProxmoxUnreachableError((e as Error).message);
-        if (attempt === 0) await sleep(this.retryDelayMs);
+        if (timedOut) {
+          const writeOutcome = method === "GET"
+            ? ""
+            : "; outcome is unknown, check proxmox_recent_tasks before retrying";
+          lastErr = new ProxmoxUnreachableError(`request timed out after ${this.requestTimeoutMs} ms${writeOutcome}`);
+          if (method !== "GET" || attempt > 0) throw lastErr;
+        } else if (e instanceof ProxmoxUnreachableError) {
+          lastErr = e;
+          if (attempt > 0) throw e;
+        } else {
+          lastErr = new ProxmoxUnreachableError((e as Error).message);
+          if (attempt > 0) throw lastErr;
+        }
+      } finally {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
       }
+      if (attempt === 0) await sleep(this.retryDelayMs);
     }
     throw lastErr ?? new ProxmoxUnreachableError("unknown");
+  }
+
+  private async requestAttempt<T>(
+    url: string,
+    method: string,
+    headers: Record<string, string>,
+    body: string | undefined,
+    signal: AbortSignal,
+  ): Promise<T> {
+    const res = await this.fetchUrl(url, method, headers, body, signal);
+    if (res.status >= 200 && res.status < 300) {
+      const text = await res.text();
+      if (!text) return undefined as T;
+      const parsed = JSON.parse(text);
+      return (parsed && typeof parsed === "object" && "data" in parsed ? parsed.data : parsed) as T;
+    }
+    if ([502, 503, 504].includes(res.status)) {
+      throw new ProxmoxUnreachableError(`HTTP ${res.status}`);
+    }
+    const errText = await res.text();
+    let msg = errText;
+    try { msg = (JSON.parse(errText) as { message?: string }).message ?? errText; } catch {}
+    throw new ProxmoxClientError(res.status, msg);
   }
 
   private async fetchUrl(
@@ -113,11 +151,12 @@ export class ProxmoxClient {
     method: string,
     headers: Record<string, string>,
     body?: string,
+    signal?: AbortSignal,
   ): Promise<{ status: number; text(): Promise<string> }> {
     if (!this.usesInsecureTls) {
-      return fetch(url, { method, headers, body });
+      return fetch(url, { method, headers, body, signal });
     }
-    return nodeRequest(url, method, headers, body, false);
+    return nodeRequest(url, method, headers, body, false, signal);
   }
 }
 
@@ -129,6 +168,7 @@ function nodeRequest(
   headers: Record<string, string>,
   body: string | undefined,
   rejectUnauthorized: boolean,
+  signal?: AbortSignal,
 ): Promise<{ status: number; text(): Promise<string> }> {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
@@ -152,6 +192,10 @@ function nodeRequest(
       },
     );
     req.on("error", reject);
+    const abort = () => req.destroy(new Error("request aborted"));
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+    req.on("close", () => signal?.removeEventListener("abort", abort));
     if (body !== undefined) req.write(body);
     req.end();
   });

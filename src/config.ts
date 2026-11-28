@@ -12,6 +12,7 @@ export interface ProxmoxConfig {
   tokenId: string;
   tokenSecret: string;
   tlsInsecure: boolean;
+  requestTimeoutMs: number;
   ssh: ProxmoxSshConfig;
 }
 
@@ -57,6 +58,15 @@ function parsePort(value: string | undefined, name: string, fallback: number): n
   return port;
 }
 
+function parseRequestTimeout(value: string | undefined): number {
+  if (value === undefined || value === "") return 30000;
+  const timeout = Number(value);
+  if (!/^\d+$/.test(value) || timeout < 1000 || timeout > 300000) {
+    throw new ConfigError("PROXMOX_REQUEST_TIMEOUT_MS must be an integer from 1000 to 300000");
+  }
+  return timeout;
+}
+
 export function resolveConfig(env: Record<string, string | undefined>): ProxmoxConfig {
   const url = env.PROXMOX_URL;
   const tokenId = env.PROXMOX_TOKEN_ID;
@@ -75,6 +85,7 @@ export function resolveConfig(env: Record<string, string | undefined>): ProxmoxC
     tokenId,
     tokenSecret,
     tlsInsecure: isTruthy(env.PROXMOX_TLS_INSECURE),
+    requestTimeoutMs: parseRequestTimeout(env.PROXMOX_REQUEST_TIMEOUT_MS),
     ssh: {
       host: sshHost,
       port: sshPort,

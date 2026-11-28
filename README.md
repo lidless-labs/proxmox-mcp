@@ -211,6 +211,10 @@ PROXMOX_URL=https://192.0.2.10:8006
 PROXMOX_TOKEN_ID=pve-admin@pam!api-token-1
 PROXMOX_TOKEN_SECRET=REPLACE_WITH_TOKEN_SECRET
 
+# Optional: maximum duration for each Proxmox API request, including its response body.
+# Defaults to 30000 ms; accepted range is 1000 to 300000 ms.
+PROXMOX_REQUEST_TIMEOUT_MS=30000
+
 # Optional: skip TLS cert validation (homelab self-signed certs).
 # Accepts true/1/yes (case-insensitive). Defaults to false.
 PROXMOX_TLS_INSECURE=false
@@ -221,6 +225,8 @@ PROXMOX_DEFERRED_TOOLS=false
 ```
 
 `PROXMOX_TOKEN_SECRET` is the UUID Proxmox shows exactly once when you create the API token; it cannot be read back afterwards. Every example here uses a literal `REPLACE_WITH_TOKEN_SECRET` placeholder rather than a UUID-shaped dummy, so copying a snippet into your own repo will not trip a secret scanner.
+
+Each Proxmox API request is bounded by `PROXMOX_REQUEST_TIMEOUT_MS`, including response-body reads. Timed-out GET requests receive the usual single retry. A timed-out write reports an unknown outcome; check `proxmox_recent_tasks` before retrying it.
 
 Trailing slashes on `PROXMOX_URL` are stripped. The token secret is registered with the redactor on startup and masked from all log + error output.
 

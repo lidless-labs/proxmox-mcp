@@ -13,6 +13,7 @@ describe("resolveConfig", () => {
     expect(cfg.tokenId).toBe("u@pam!t1");
     expect(cfg.tokenSecret).toBe("secret-uuid");
     expect(cfg.tlsInsecure).toBe(false);
+    expect(cfg.requestTimeoutMs).toBe(30000);
   });
 
   it("parses TLS insecure flag (true/1/yes/case-insensitive)", () => {
@@ -149,5 +150,14 @@ describe("resolveConfig input validation", () => {
     }
     expect(resolveConfig({ ...base, PROXMOX_SSH_PORT: "2222" }).ssh.port).toBe(2222);
     expect(resolveConfig(base).ssh.port).toBe(22);
+  });
+
+  it("parses PROXMOX_REQUEST_TIMEOUT_MS and rejects non-integer or out-of-range values", () => {
+    expect(resolveConfig({ ...base, PROXMOX_REQUEST_TIMEOUT_MS: "1200" }).requestTimeoutMs).toBe(1200);
+    for (const value of ["abc", "500", "0", "1000.5", "-1"]) {
+      expect(() => resolveConfig({ ...base, PROXMOX_REQUEST_TIMEOUT_MS: value })).toThrow(
+        /PROXMOX_REQUEST_TIMEOUT_MS.*integer.*1000.*300000/i,
+      );
+    }
   });
 });

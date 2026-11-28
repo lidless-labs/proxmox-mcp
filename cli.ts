@@ -323,7 +323,10 @@ if (isEntrypoint) {
   run(process.argv.slice(2), {
     out: (s) => process.stdout.write(`${s}\n`),
     err: (s) => process.stderr.write(`${s}\n`),
-    makeClient: () => new ProxmoxClient(resolveConfig(process.env)),
+    makeClient: () => {
+      const cfg = resolveConfig(process.env);
+      return new ProxmoxClient(cfg, { requestTimeoutMs: cfg.requestTimeoutMs });
+    },
     serve: startServer,
   })
     .then((code) => {
