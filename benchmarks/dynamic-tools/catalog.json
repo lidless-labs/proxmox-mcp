@@ -160,6 +160,10 @@
     "description": "List access-control entries (GET /access/acl): which user/group/token holds which role on which path, and whether it propagates. Tier-1 read."
   },
   {
+    "name": "proxmox_list_auth_domains",
+    "description": "List authentication domains (GET /access/domains) and their configured TFA provider. Returns only realm, type, comment, and tfa. Tier-1 read."
+  },
+  {
     "name": "proxmox_list_backup_jobs",
     "description": "List scheduled backup (vzdump) jobs (GET /cluster/backup): id, schedule, target storage, selection, and enabled state. Tier-1 read."
   },
@@ -182,6 +186,10 @@
   {
     "name": "proxmox_list_firewall_rules",
     "description": "List firewall rules at the cluster, node, or guest scope (GET {base}/firewall/rules). Returns rule position, action, direction, and match fields. Tier-1 read."
+  },
+  {
+    "name": "proxmox_list_groups",
+    "description": "List access groups (GET /access/groups) with user membership split into arrays. Tier-1 read."
   },
   {
     "name": "proxmox_list_ha_resources",
@@ -242,6 +250,10 @@
   {
     "name": "proxmox_list_templates",
     "description": "List available LXC container templates (vztmpl) and/or VM ISOs on a node/storage (GET /nodes/{node}/storage/{storage}/content?content=vztmpl|iso). Defaults to both kinds on storage 'local'."
+  },
+  {
+    "name": "proxmox_list_tfa",
+    "description": "List TFA enrollment metadata (GET /access/tfa or /access/tfa/{userid}) using only non-secret documented fields. Tier-1 read."
   },
   {
     "name": "proxmox_list_tokens",

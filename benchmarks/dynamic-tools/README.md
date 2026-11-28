@@ -140,7 +140,7 @@ Recorded so they are not retried from scratch.
 - **Structural parent expansion by name prefix** (when a specific tool matches, admit the
   generic tool whose name is its prefix). This looked like the ideal fix, since 3 of the 4
   misses are generic-parent-vs-specific-sibling and a name-prefix rule reads only the
-  registry, never the prompts. It dies on the corpus: across all 99 tools there are exactly
+  registry, never the prompts. It dies on the corpus: across all 102 tools there are exactly
   **two** name-prefix pairs, both under `proxmox_list_storage`
   (`+_config`, `+_content`). The rule's entire footprint is the one parent tool that happens
   to be the CD-7 miss. Shipping it would clear the gate while being indistinguishable in

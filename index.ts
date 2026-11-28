@@ -96,6 +96,9 @@ export default definePluginEntry({
     register(tools.createProxmoxListAclTool(getClient));
     register(tools.createProxmoxListPoolsTool(getClient));
     register(tools.createProxmoxListTokensTool(getClient));
+    register(tools.createProxmoxListTfaTool(getClient));
+    register(tools.createProxmoxListGroupsTool(getClient));
+    register(tools.createProxmoxListAuthDomainsTool(getClient));
     register(tools.createProxmoxClusterStatusTool(getClient));
     register(tools.createProxmoxHaStatusTool(getClient));
     register(tools.createProxmoxListHaResourcesTool(getClient));

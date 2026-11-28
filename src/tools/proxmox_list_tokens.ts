@@ -1,9 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import type { ClientFactory } from "./_util.ts";
 import { jsonToolResult, validateToolArgs, ToolInputError } from "./_util.ts";
-
-// A PVE base userid: name@realm (no token component).
-export const USERID_RE = /^[\w.+-]+@[\w.-]+$/;
+import { isValidPveUserid } from "./access-control-validation.ts";
 
 const Schema = Type.Object(
   { userid: Type.String({ minLength: 1, description: "User to list API tokens for, e.g. 'root@pam'." }) },
@@ -28,7 +26,7 @@ export function createProxmoxListTokensTool(getClient: ClientFactory) {
     parameters: Schema,
     execute: async (_id: string, raw: Record<string, unknown>) => {
       const args = validateToolArgs<{ userid: string }>(Schema, raw, NAME);
-      if (!USERID_RE.test(args.userid)) throw new ToolInputError(`${NAME}: invalid userid "${args.userid}"`);
+      if (!isValidPveUserid(args.userid)) throw new ToolInputError(`${NAME}: invalid userid "${args.userid}"`);
       const tokens = await getClient().get<TokenInfo[]>(`/access/users/${encodeURIComponent(args.userid)}/token`);
       return jsonToolResult({ userid: args.userid, count: tokens.length, tokens });
     },
