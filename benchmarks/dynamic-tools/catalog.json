@@ -112,6 +112,10 @@
     "description": "Run a shell command inside an LXC container (via SSH+pct exec) or QEMU VM (via direct SSH by default, or the qemu-guest-agent API when PROXMOX_EXEC_BACKEND=guest-agent - no in-guest SSH key needed). Returns stdout/stderr/exit_code. Tier-2 write; requires confirm:true."
   },
   {
+    "name": "proxmox_firewall_log",
+    "description": "Read a node or guest PVE firewall log (GET /nodes/{node}/{qemu|lxc}/{vmid}/firewall/log). Tier-1 read."
+  },
+  {
     "name": "proxmox_force_stop_resource",
     "description": "Hard-kill an LXC container or QEMU VM (POST /nodes/{node}/{type}/{vmid}/status/stop). Unlike reboot/shutdown this is a non-graceful stop. Tier-3 destructive; requires confirm:true, destructive:true, and env PROXMOX_ENABLE_DESTRUCTIVE=1."
   },
@@ -270,6 +274,10 @@
   {
     "name": "proxmox_next_vmid",
     "description": "Return the next available Proxmox VMID via GET /cluster/nextid."
+  },
+  {
+    "name": "proxmox_node_journal",
+    "description": "Read a node systemd journal with priority, service, time, and kernel filters (GET /nodes/{node}/journal). Tier-1 read."
   },
   {
     "name": "proxmox_node_power",

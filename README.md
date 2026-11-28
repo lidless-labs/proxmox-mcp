@@ -30,11 +30,11 @@
 
 proxmox-mcp is an open-source [Model Context Protocol](https://modelcontextprotocol.io) server for [Proxmox VE](https://www.proxmox.com/en/proxmox-virtual-environment/overview), the open-source virtualization platform. It gives an AI client (Claude Desktop, Claude Code, OpenClaw, Codex CLI, or any MCP host) a structured, gated interface to a Proxmox cluster: inventory VMs and LXC containers, inspect node and storage status, read RRD metrics, trace tasks, manage snapshots and backups, run gated reads and shell commands inside guests, and provision, clone, or destroy resources, all over Proxmox API-token auth.
 
-It is built for homelab and virtualization operators who want to point an agent at their cluster without handing it a root shell. The differentiator is the write-safety model: 97 tools split across four tiers, where reads need nothing, safe writes need `confirm: true`, and destructive operations need `confirm: true` + `destructive: true` + a process-level `PROXMOX_ENABLE_DESTRUCTIVE=1` env flag. A hallucinated or careless tool call fails closed, before any HTTP traffic reaches Proxmox.
+It is built for homelab and virtualization operators who want to point an agent at their cluster without handing it a root shell. The differentiator is the write-safety model: 99 tools split across four tiers, where reads need nothing, safe writes need `confirm: true`, and destructive operations need `confirm: true` + `destructive: true` + a process-level `PROXMOX_ENABLE_DESTRUCTIVE=1` env flag. A hallucinated or careless tool call fails closed, before any HTTP traffic reaches Proxmox.
 
 ## Proof
 
-A real MCP client config. Drop this into Claude Desktop (`claude_desktop_config.json`) and the 97 tools appear in the client. Reads work immediately; the destructive env gate stays off until you opt in.
+A real MCP client config. Drop this into Claude Desktop (`claude_desktop_config.json`) and the 99 tools appear in the client. Reads work immediately; the destructive env gate stays off until you opt in.
 
 ```json
 {
@@ -53,7 +53,7 @@ A real MCP client config. Drop this into Claude Desktop (`claude_desktop_config.
 }
 ```
 
-### Tool list (97 tools: 44 Tier-1 read, 44 Tier-2 including 4 gated guest reads, and 9 Tier-3; verified against source)
+### Tool list (99 tools: 46 Tier-1 read, 44 Tier-2 including 4 gated guest reads, and 9 Tier-3; verified against source)
 
 Tier markers below are authoritative: each tool's gate is enforced in code (`src/gates.ts` + per-tool schema), and `WriteGateError` fires before any HTTP call when a gate is unmet.
 
@@ -89,6 +89,7 @@ Generated from [`docs/assets/workflows/proxmox-safety.json`](docs/assets/workflo
 | `proxmox_list_updates` | 1 read | Pending APT updates on a node (needs a Sys.Modify token). |
 | `proxmox_list_firewall_rules` | 1 read | Firewall rules at cluster/node/guest scope. |
 | `proxmox_get_firewall_options` | 1 read | Firewall enable state + default policy at a scope. |
+| `proxmox_firewall_log` | 1 read | Firewall log for a node or guest. |
 | `proxmox_list_storage_config` | 1 read | Datacenter storage definitions (id/type/content/nodes). |
 | `proxmox_list_backup_jobs` | 1 read | Scheduled vzdump backup jobs. |
 | `proxmox_list_unprotected_guests` | 1 read | Guests Proxmox reports not covered by any backup job; disabled jobs still count as coverage. Results include only guests the token holds `VM.Audit` on. |
@@ -107,6 +108,7 @@ Generated from [`docs/assets/workflows/proxmox-safety.json`](docs/assets/workflo
 | `proxmox_list_metric_servers` | 1 read | External metrics servers (InfluxDB/Graphite). |
 | `proxmox_get_cluster_options` | 1 read | Datacenter options (keyboard, MAC prefix, tags). |
 | `proxmox_cluster_log` | 1 read | Recent cluster-wide log entries. |
+| `proxmox_node_journal` | 1 read | Node system journal with priority, service, time, and kernel filters. |
 | `proxmox_read_file` | 2 gated guest read | Read a file from inside an LXC or QEMU VM (SSH + `cat`). Requires `confirm: true`. |
 | `proxmox_stat_path` | 2 gated guest read | Inspect guest path metadata. Requires `confirm: true`. |
 | `proxmox_list_directory` | 2 gated guest read | List one guest directory. Requires `confirm: true`. |
@@ -220,7 +222,7 @@ PROXMOX_REQUEST_TIMEOUT_MS=30000
 # Accepts true/1/yes (case-insensitive). Defaults to false.
 PROXMOX_TLS_INSECURE=false
 
-# Optional (experimental): load tools on demand instead of listing all 97.
+# Optional (experimental): load tools on demand instead of listing all 99.
 # Accepts true/1/yes (case-insensitive). Defaults to false. See "Deferred tool loading".
 PROXMOX_DEFERRED_TOOLS=false
 ```
@@ -233,7 +235,7 @@ Trailing slashes on `PROXMOX_URL` are stripped. The token secret is registered w
 
 ### Deferred tool loading (experimental)
 
-97 tool schemas cost roughly 17k tokens of context in every request, whether or not the agent needs a single one of them. Set `PROXMOX_DEFERRED_TOOLS=1` and the server instead starts with one tool, `proxmox_search_tools`. The agent describes its task, gets back matching tool descriptors, and those tools are added to that connection's tool list; the server emits `notifications/tools/list_changed`, the client re-reads the list, and the agent calls the tool it wants with its own real schema. Measured on a live connection, the visible `tools/list` payload drops from 68,495 bytes to 1,400, a 98% reduction.
+99 tool schemas cost roughly 17k tokens of context in every request, whether or not the agent needs a single one of them. Set `PROXMOX_DEFERRED_TOOLS=1` and the server instead starts with one tool, `proxmox_search_tools`. The agent describes its task, gets back matching tool descriptors, and those tools are added to that connection's tool list; the server emits `notifications/tools/list_changed`, the client re-reads the list, and the agent calls the tool it wants with its own real schema. Measured on a live connection, the visible `tools/list` payload drops from 68,495 bytes to 1,400, a 98% reduction.
 
 Requirements and caveats:
 

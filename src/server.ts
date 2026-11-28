@@ -136,6 +136,8 @@ const tools = [
   toolFactories.createProxmoxListMetricServersTool(getClient),
   toolFactories.createProxmoxGetClusterOptionsTool(getClient),
   toolFactories.createProxmoxClusterLogTool(getClient),
+  toolFactories.createProxmoxNodeJournalTool(getClient),
+  toolFactories.createProxmoxFirewallLogTool(getClient),
   toolFactories.createProxmoxAddHaResourceTool(getClient),
   toolFactories.createProxmoxDeleteHaResourceTool(getClient),
   toolFactories.createProxmoxCreateReplicationTool(getClient),
