@@ -1,3 +1,4 @@
+<!-- content-guard: allow infrastructure/private-hostname file -->
 <!-- content-guard: allow private-ipv4 file -->
 # proxmox-mcp Implementation Plan
 

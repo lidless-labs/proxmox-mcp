@@ -1,3 +1,4 @@
+// content-guard: allow infrastructure/private-hostname file
 import { describe, it, expect } from "vitest";
 import { resolveConfig, ConfigError } from "../src/config.ts";
 
