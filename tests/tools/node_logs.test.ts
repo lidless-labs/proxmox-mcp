@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { gzipSync } from "node:zlib";
 import { ProxmoxClient, ProxmoxClientError } from "../../src/proxmox-client.ts";
 import { _resetForTests, registerSecret } from "../../src/security.ts";
 import { createProxmoxFirewallLogTool, createProxmoxNodeJournalTool } from "../../src/tools/index.ts";
@@ -11,30 +12,39 @@ afterEach(async () => {
   _resetForTests();
 });
 
-const client = () => new ProxmoxClient({ url: fake!.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret-token-value", tlsInsecure: false });
+const client = (tlsInsecure = false) => new ProxmoxClient({ url: fake!.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret-token-value", tlsInsecure });
 const parsed = (result: { content: Array<{ text: string }> }) => JSON.parse(result.content[0].text);
 
 describe("node logs", () => {
-  it("maps journal filters into the exact API path and redacts returned log lines", async () => {
+  it("omits lastentries when filtering by time, strips cursor lines, and redacts returned text", async () => {
     fake = await startFakeProxmox([
-      { method: "GET", path: "/api2/json/nodes/pve1/journal?lastentries=250&since=1700000000&until=1700003600&priority=3..5&service=pveproxy%3A*&kernel=1", status: 200, body: { data: [{ n: 12, t: "token=journal-secret-value" }] } },
+      { method: "GET", path: "/api2/json/nodes/pve1/journal?since=1700000000&until=1700003600&priority=3..5&service=pveproxy%3A*&kernel=1", status: 200, body: { data: ["s=cursor-start", "token=journal-secret-value", "journal line", "s=cursor-end"] } },
     ]);
     registerSecret("journal-secret-value");
     const result = await createProxmoxNodeJournalTool(client).execute("t", {
-      node: "pve1", lastentries: 250, since: 1700000000, until: 1700003600,
+      node: "pve1", since: 1700000000, until: 1700003600,
       priority: "3..5", service: "pveproxy:*", kernel: true,
     });
     expect(fake.requests.map((request) => request.path)).toEqual([
-      "/api2/json/nodes/pve1/journal?lastentries=250&since=1700000000&until=1700003600&priority=3..5&service=pveproxy%3A*&kernel=1",
+      "/api2/json/nodes/pve1/journal?since=1700000000&until=1700003600&priority=3..5&service=pveproxy%3A*&kernel=1",
     ]);
-    expect(parsed(result)).toEqual({ node: "pve1", count: 1, lines: [{ n: 12, t: "token=REDACTED" }] });
+    expect(parsed(result)).toEqual({ node: "pve1", count: 2, lines: ["token=REDACTED", "journal line"] });
   });
 
-  it("uses lastentries=100 by default and omits unspecified filters", async () => {
+  it("uses lastentries=100 when no time filter is supplied", async () => {
     fake = await startFakeProxmox([
-      { method: "GET", path: "/api2/json/nodes/pve1/journal?lastentries=100", status: 200, body: { data: [] } },
+      { method: "GET", path: "/api2/json/nodes/pve1/journal?lastentries=100", status: 200, body: { data: ["plain log line"] } },
     ]);
-    expect(parsed(await createProxmoxNodeJournalTool(client).execute("t", { node: "pve1" }))).toEqual({ node: "pve1", count: 0, lines: [] });
+    expect(parsed(await createProxmoxNodeJournalTool(client).execute("t", { node: "pve1" }))).toEqual({ node: "pve1", count: 1, lines: ["plain log line"] });
+  });
+
+  it.each([
+    { input: { node: "pve1", lastentries: 250, since: 1700000000 } },
+    { input: { node: "pve1", lastentries: 250, until: 1700003600 } },
+  ])("rejects explicit lastentries combined with a time filter before a request", async ({ input }) => {
+    fake = await startFakeProxmox([]);
+    await expect(createProxmoxNodeJournalTool(client).execute("t", input)).rejects.toThrow(/lastentries cannot be combined with since or until/);
+    expect(fake.requests).toHaveLength(0);
   });
 
   it.each([
@@ -50,18 +60,47 @@ describe("node logs", () => {
 
   it("reads a node firewall log with filters and a default limit", async () => {
     fake = await startFakeProxmox([
-      { method: "GET", path: "/api2/json/nodes/pve1/firewall/log?limit=200&start=25&since=1700000000&until=1700003600", status: 200, body: { data: [{ n: 25, t: "blocked" }] } },
+      { method: "GET", path: "/api2/json/nodes/pve1/firewall/log?limit=200&start=25&since=1700000000&until=1700003600", status: 200, body: { data: [{ n: 25, t: "blocked secret-firewall-value" }] } },
     ]);
+    registerSecret("secret-firewall-value");
     const result = await createProxmoxFirewallLogTool(client).execute("t", {
       scope: "node", node: "pve1", limit: 200, start: 25, since: 1700000000, until: 1700003600,
     });
     expect(fake.requests[0].path).toBe("/api2/json/nodes/pve1/firewall/log?limit=200&start=25&since=1700000000&until=1700003600");
-    expect(parsed(result)).toEqual({ node: "pve1", count: 1, lines: [{ n: 25, t: "blocked" }] });
+    expect(parsed(result)).toEqual({ node: "pve1", count: 1, lines: [{ n: 25, t: "blocked REDACTED" }] });
+  });
+
+  it("returns an empty journal result when the endpoint has no response body", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/nodes/pve1/journal?lastentries=100", status: 200, body: "" },
+    ]);
+    expect(parsed(await createProxmoxNodeJournalTool(client).execute("t", { node: "pve1" }))).toEqual({ node: "pve1", count: 0, lines: [] });
+  });
+
+  it("decodes a gzipped JSON response on the insecure-TLS request path", async () => {
+    fake = await startFakeProxmox([
+      {
+        method: "GET",
+        path: "/api2/json/nodes/pve1/journal?lastentries=100",
+        status: 200,
+        body: null,
+        headers: { "content-encoding": "gzip" },
+        rawBody: gzipSync(Buffer.from(JSON.stringify({ data: ["gzip journal line"] }))),
+      },
+    ], true);
+    expect(parsed(await createProxmoxNodeJournalTool(() => client(true)).execute("t", { node: "pve1" }))).toEqual({ node: "pve1", count: 1, lines: ["gzip journal line"] });
   });
 
   it("enforces the firewall log limit cap before making a request", async () => {
     fake = await startFakeProxmox([]);
     await expect(createProxmoxFirewallLogTool(client).execute("t", { scope: "node", node: "pve1", limit: 501 })).rejects.toThrow();
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it("rejects vmid in node scope and requires vmid in guest scope", async () => {
+    fake = await startFakeProxmox([]);
+    await expect(createProxmoxFirewallLogTool(client).execute("t", { scope: "node", node: "pve1", vmid: 321 })).rejects.toThrow(/vmid is not allowed for node scope/);
+    await expect(createProxmoxFirewallLogTool(client).execute("t", { scope: "guest" })).rejects.toThrow(/vmid is required for guest scope/);
     expect(fake.requests).toHaveLength(0);
   });
 

@@ -1,4 +1,5 @@
 import { request as httpsRequest } from "node:https";
+import { gunzipSync, inflateSync } from "node:zlib";
 
 export interface ProxmoxClientOptions {
   retryDelayMs?: number;
@@ -194,11 +195,19 @@ function nodeRequest(
         });
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
         res.on("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
-          resolve({
-            status: res.statusCode ?? 0,
-            text: async () => text,
-          });
+          try {
+            const encoding = res.headers["content-encoding"]?.toLowerCase();
+            let body = Buffer.concat(chunks);
+            if (encoding === "gzip") body = gunzipSync(body);
+            else if (encoding === "deflate") body = inflateSync(body);
+            const text = body.toString("utf8");
+            resolve({
+              status: res.statusCode ?? 0,
+              text: async () => text,
+            });
+          } catch (error) {
+            reject(error);
+          }
         });
       },
     );

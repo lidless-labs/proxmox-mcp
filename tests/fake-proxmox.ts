@@ -16,6 +16,8 @@ export interface FakeRoute {
   path: string;
   status: number;
   body: unknown;
+  rawBody?: Buffer;
+  headers?: Record<string, string>;
   stall?: "before-headers" | "body" | "drop-body";
   once?: boolean;
 }
@@ -75,7 +77,8 @@ export async function startFakeProxmox(routes: FakeRoute[] = [], tlsInsecure = f
       }
       res.statusCode = route.status;
       res.setHeader("content-type", "application/json");
-      res.end(typeof route.body === "string" ? route.body : JSON.stringify(route.body));
+      for (const [name, value] of Object.entries(route.headers ?? {})) res.setHeader(name, value);
+      res.end(route.rawBody ?? (typeof route.body === "string" ? route.body : JSON.stringify(route.body)));
     });
   };
   const server: Server = tlsInsecure

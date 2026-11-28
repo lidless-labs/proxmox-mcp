@@ -89,7 +89,7 @@ Generated from [`docs/assets/workflows/proxmox-safety.json`](docs/assets/workflo
 | `proxmox_list_updates` | 1 read | Pending APT updates on a node (needs a Sys.Modify token). |
 | `proxmox_list_firewall_rules` | 1 read | Firewall rules at cluster/node/guest scope. |
 | `proxmox_get_firewall_options` | 1 read | Firewall enable state + default policy at a scope. |
-| `proxmox_firewall_log` | 1 read | Firewall log for a node or guest. |
+| `proxmox_firewall_log` | 1 read | Firewall log for a node (requires `Sys.Syslog` on `/nodes/{node}`) or guest (requires `VM.Console` on `/vms/{vmid}`). |
 | `proxmox_list_storage_config` | 1 read | Datacenter storage definitions (id/type/content/nodes). |
 | `proxmox_list_backup_jobs` | 1 read | Scheduled vzdump backup jobs. |
 | `proxmox_list_unprotected_guests` | 1 read | Guests Proxmox reports not covered by any backup job; disabled jobs still count as coverage. Results include only guests the token holds `VM.Audit` on. |
@@ -108,7 +108,7 @@ Generated from [`docs/assets/workflows/proxmox-safety.json`](docs/assets/workflo
 | `proxmox_list_metric_servers` | 1 read | External metrics servers (InfluxDB/Graphite). |
 | `proxmox_get_cluster_options` | 1 read | Datacenter options (keyboard, MAC prefix, tags). |
 | `proxmox_cluster_log` | 1 read | Recent cluster-wide log entries. |
-| `proxmox_node_journal` | 1 read | Node system journal with priority, service, time, and kernel filters. |
+| `proxmox_node_journal` | 1 read | Pre-rendered node journal text with cursor entries removed. Priority, service, and kernel filters require pve-manager 9.2.4 or later. |
 | `proxmox_read_file` | 2 gated guest read | Read a file from inside an LXC or QEMU VM (SSH + `cat`). Requires `confirm: true`. |
 | `proxmox_stat_path` | 2 gated guest read | Inspect guest path metadata. Requires `confirm: true`. |
 | `proxmox_list_directory` | 2 gated guest read | List one guest directory. Requires `confirm: true`. |

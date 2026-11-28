@@ -21,7 +21,7 @@ export function createProxmoxFirewallLogTool(getClient: ClientFactory) {
   return {
     name: NAME,
     label: "proxmox: firewall log",
-    description: "Read the PVE firewall log for a node or one guest (GET /nodes/{node}/firewall/log or /nodes/{node}/{qemu|lxc}/{vmid}/firewall/log). Tier-1 read.",
+    description: "Read the PVE firewall log for a node or one guest (GET /nodes/{node}/firewall/log or /nodes/{node}/{qemu|lxc}/{vmid}/firewall/log). Node scope requires Sys.Syslog on /nodes/{node}; guest scope requires VM.Console on /vms/{vmid}. Tier-1 read.",
     parameters: Schema,
     execute: async (_id: string, raw: Record<string, unknown>) => {
       const args = validateToolArgs<Args>(Schema, raw, NAME);
@@ -29,6 +29,7 @@ export function createProxmoxFirewallLogTool(getClient: ClientFactory) {
       let node: string;
       let path: string;
       if (args.scope === "node") {
+        if (args.vmid !== undefined) throw new Error(`${NAME}: vmid is not allowed for node scope`);
         if (!args.node) throw new Error(`${NAME}: node is required for node scope`);
         assertSafePathSegment(args.node, "node");
         node = args.node;

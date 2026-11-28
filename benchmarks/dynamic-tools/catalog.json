@@ -113,7 +113,7 @@
   },
   {
     "name": "proxmox_firewall_log",
-    "description": "Read a node or guest PVE firewall log (GET /nodes/{node}/{qemu|lxc}/{vmid}/firewall/log). Tier-1 read."
+    "description": "Read the PVE firewall log for a node or one guest (GET /nodes/{node}/firewall/log or /nodes/{node}/{qemu|lxc}/{vmid}/firewall/log). Tier-1 read."
   },
   {
     "name": "proxmox_force_stop_resource",
@@ -277,7 +277,7 @@
   },
   {
     "name": "proxmox_node_journal",
-    "description": "Read a node systemd journal with priority, service, time, and kernel filters (GET /nodes/{node}/journal). Tier-1 read."
+    "description": "Read pre-rendered text from a node systemd journal and strip cursor entries (GET /nodes/{node}/journal). Priority, service, and kernel filters require pve-manager 9.2.4+. Tier-1 read."
   },
   {
     "name": "proxmox_node_power",
