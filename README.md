@@ -163,7 +163,7 @@ Generated from [`docs/assets/workflows/proxmox-safety.json`](docs/assets/workflo
 | `proxmox_delete_storage` | 3 destructive | Remove a storage definition from the datacenter config. |
 | `proxmox_restore_backup` | 3 destructive | Restore a vzdump/PBS archive into a VMID. Overwriting an existing VMID wipes its disks and requires the destructive gate. |
 
-**Reads (44):** open; no flags required.
+**Reads (46):** open; no flags required.
 **Gated guest reads (4):** guest file/path/directory/service inspection tools require `confirm: true` because they expose in-guest state through host-backed SSH.
 **Safe writes (40):** require `confirm: true`. The schema documents the gate on every tool. `WriteGateError` fires before any HTTP call.
 **Destructive (9):** require `confirm: true` + `destructive: true` + env `PROXMOX_ENABLE_DESTRUCTIVE=1`. All three gates must be satisfied; if any one is missing the tool throws `WriteGateError` before resolving the resource.

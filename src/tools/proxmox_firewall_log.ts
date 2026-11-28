@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import type { ClientFactory } from "./_util.ts";
-import { assertSafePathSegment, jsonToolResult, resolveResource, validateToolArgs } from "./_util.ts";
+import { assertSafePathSegment, jsonToolResult, resolveResource, ToolInputError, validateToolArgs } from "./_util.ts";
 import { redact } from "../security.ts";
 
 const NAME = "proxmox_firewall_log";
@@ -29,13 +29,13 @@ export function createProxmoxFirewallLogTool(getClient: ClientFactory) {
       let node: string;
       let path: string;
       if (args.scope === "node") {
-        if (args.vmid !== undefined) throw new Error(`${NAME}: vmid is not allowed for node scope`);
-        if (!args.node) throw new Error(`${NAME}: node is required for node scope`);
+        if (args.vmid !== undefined) throw new ToolInputError(`${NAME}: vmid is not allowed for node scope`);
+        if (!args.node) throw new ToolInputError(`${NAME}: node is required for node scope`);
         assertSafePathSegment(args.node, "node");
         node = args.node;
         path = `/nodes/${node}/firewall/log`;
       } else {
-        if (args.vmid === undefined) throw new Error(`${NAME}: vmid is required for guest scope`);
+        if (args.vmid === undefined) throw new ToolInputError(`${NAME}: vmid is required for guest scope`);
         const resource = await resolveResource(client, args.vmid);
         node = resource.node;
         path = `/nodes/${node}/${resource.type}/${args.vmid}/firewall/log`;
@@ -46,7 +46,8 @@ export function createProxmoxFirewallLogTool(getClient: ClientFactory) {
         const value = args[key];
         if (value !== undefined) params.set(key, String(value));
       }
-      const lines = await client.get<FirewallLine[]>(`${path}?${params.toString()}`);
+      const response = await client.get<FirewallLine[] | undefined>(`${path}?${params.toString()}`);
+      const lines = Array.isArray(response) ? response : [];
       return jsonToolResult(redact({ node, count: lines.length, lines }));
     },
   };

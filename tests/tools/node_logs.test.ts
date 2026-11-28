@@ -1,3 +1,4 @@
+import { ToolInputError } from "../../src/tools/_util.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { gzipSync } from "node:zlib";
 import { ProxmoxClient, ProxmoxClientError } from "../../src/proxmox-client.ts";
@@ -102,6 +103,15 @@ describe("node logs", () => {
     await expect(createProxmoxFirewallLogTool(client).execute("t", { scope: "node", node: "pve1", vmid: 321 })).rejects.toThrow(/vmid is not allowed for node scope/);
     await expect(createProxmoxFirewallLogTool(client).execute("t", { scope: "guest" })).rejects.toThrow(/vmid is required for guest scope/);
     expect(fake.requests).toHaveLength(0);
+  });
+
+  it("reports scope errors as invalid input and treats an empty body as no lines", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/nodes/pve1/firewall/log?limit=100", status: 200, body: {} },
+    ]);
+    await expect(createProxmoxFirewallLogTool(client).execute("t", { scope: "guest" })).rejects.toBeInstanceOf(ToolInputError);
+    const result = await createProxmoxFirewallLogTool(client).execute("t", { scope: "node", node: "pve1" });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ node: "pve1", count: 0, lines: [] });
   });
 
   it("uses the resolved qemu and lxc guest paths", async () => {
