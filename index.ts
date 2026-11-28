@@ -106,6 +106,8 @@ export default definePluginEntry({
     register(tools.createProxmoxListMetricServersTool(getClient));
     register(tools.createProxmoxGetClusterOptionsTool(getClient));
     register(tools.createProxmoxClusterLogTool(getClient));
+    register(tools.createProxmoxNodeJournalTool(getClient));
+    register(tools.createProxmoxFirewallLogTool(getClient));
     // Safe writes
     register(tools.createProxmoxStartResourceTool(getClient));
     register(tools.createProxmoxStopResourceTool(getClient));
