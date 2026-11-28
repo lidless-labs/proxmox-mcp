@@ -18,6 +18,7 @@ import {
 import { WriteGateError } from "../../src/gates.ts";
 import { ToolInputError } from "../../src/tools/_util.ts";
 import { registerSecret, _resetForTests } from "../../src/security.ts";
+import { classifyToolError } from "../../src/errors.ts";
 
 let fake: FakeProxmox | null = null;
 afterEach(async () => { if (fake) await fake.close(); fake = null; _resetForTests(); });
@@ -36,13 +37,13 @@ describe("access reads", () => {
     ]);
     registerSecret("TOTP-SEED-SENSITIVE");
     const payload = JSON.parse((await createProxmoxListTfaTool(client).execute()).content[0].text);
-    expect(payload.users).toEqual([
+    expect(payload).toEqual({ count: 2, users: [
       { userid: "alice@pve", entries: [
         { id: "totp1", type: "totp", description: "phone-REDACTED", created: 123, enable: true },
         { id: "key1", type: "webauthn", description: "security key", created: 124 },
       ], "totp-locked": false, "tfa-locked-until": 0 },
       { userid: "bob@pve", entries: [] },
-    ]);
+    ] });
     expect(JSON.stringify(payload)).not.toMatch(/secret|credential/);
   });
 
@@ -66,17 +67,49 @@ describe("access reads", () => {
     expect(fake.requests[0].path).toBe("/api2/json/access/tfa/alice%40pve");
   });
 
+  it("drops bulk TFA rows whose userid is not a string", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/tfa", status: 200, body: { data: [
+        { userid: { name: "injected" }, entries: [] },
+        { userid: ["injected"], entries: [] },
+        { userid: "alice@pve", entries: [] },
+      ] } },
+    ]);
+    const payload = JSON.parse((await createProxmoxListTfaTool(client).execute()).content[0].text);
+    expect(payload).toEqual({ count: 1, users: [{ userid: "alice@pve", entries: [] }] });
+  });
+
+  it("validates TFA userids using Proxmox's userid grammar", async () => {
+    const userids = ["root@pam", "alice@pve", "sync@custom_realm", "élodie@pve", "alice@example.com@openid"]; // <!-- content-guard: allow pii/example-email-reserved -->
+    fake = await startFakeProxmox(userids.map((userid) => ({
+      method: "GET", path: `/api2/json/access/tfa/${encodeURIComponent(userid)}`, status: 200, body: { data: [] },
+    })));
+    for (const userid of userids) {
+      const payload = JSON.parse((await createProxmoxListTfaTool(client).execute("t", { userid })).content[0].text);
+      expect(payload.userid).toBe(userid);
+    }
+    fake.reset();
+    await expect(createProxmoxListTfaTool(client).execute("t", { userid: "alice@1pve" })).rejects.toThrow(ToolInputError);
+    expect(fake.requests).toHaveLength(0);
+  });
+
   it("validates a TFA userid before making a request", async () => {
     fake = await startFakeProxmox([]);
     await expect(createProxmoxListTfaTool(client).execute("t", { userid: "x/y" })).rejects.toThrow(ToolInputError);
     expect(fake.requests).toHaveLength(0);
   });
 
-  it("surfaces the existing client error for a forbidden TFA read", async () => {
+  it("does not expose an upstream TFA error body", async () => {
     fake = await startFakeProxmox([
-      { method: "GET", path: "/api2/json/access/tfa", status: 403, body: { message: "permission check failed" } },
+      { method: "GET", path: "/api2/json/access/tfa", status: 403, body: { message: "synthetic-error-marker-7d1" } },
     ]);
-    await expect(createProxmoxListTfaTool(client).execute()).rejects.toThrow("permission check failed");
+    let caught: unknown;
+    try { await createProxmoxListTfaTool(client).execute(); } catch (error) { caught = error; }
+    const payload = classifyToolError(caught);
+    expect(payload).toEqual({
+      error: "Proxmox 403: Access-control read failed", code: "PROXMOX_HTTP_403", name: "ProxmoxClientError", status: 403,
+    });
+    expect(JSON.stringify(payload)).not.toContain("synthetic-error-marker-7d1");
   });
 
   it("lists groups with users split into arrays and defaults missing users to empty", async () => {
@@ -87,10 +120,35 @@ describe("access reads", () => {
       ] } },
     ]);
     const payload = JSON.parse((await createProxmoxListGroupsTool(client).execute()).content[0].text);
-    expect(payload.groups).toEqual([
+    expect(payload).toEqual({ count: 2, groups: [
       { groupid: "operators", comment: "Operators", users: ["alice@pve", "bob@pve"] },
       { groupid: "empty", users: [] },
+    ] });
+  });
+
+  it("drops groups whose groupid is not a string", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/groups", status: 200, body: { data: [
+        { groupid: { id: "injected" }, users: "alice@pve" },
+        { groupid: ["injected"], users: "bob@pve" },
+        { groupid: "operators", users: "alice@pve" },
+      ] } },
     ]);
+    const payload = JSON.parse((await createProxmoxListGroupsTool(client).execute()).content[0].text);
+    expect(payload).toEqual({ count: 1, groups: [{ groupid: "operators", users: ["alice@pve"] }] });
+  });
+
+  it("does not expose an upstream group error body", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/groups", status: 403, body: { message: "synthetic-error-marker-7d1" } },
+    ]);
+    let caught: unknown;
+    try { await createProxmoxListGroupsTool(client).execute(); } catch (error) { caught = error; }
+    const payload = classifyToolError(caught);
+    expect(payload).toEqual({
+      error: "Proxmox 403: Access-control read failed", code: "PROXMOX_HTTP_403", name: "ProxmoxClientError", status: 403,
+    });
+    expect(JSON.stringify(payload)).not.toContain("synthetic-error-marker-7d1");
   });
 
   it("lists authentication domains without unlisted fields", async () => {
@@ -100,8 +158,33 @@ describe("access reads", () => {
       ] } },
     ]);
     const payload = JSON.parse((await createProxmoxListAuthDomainsTool(client).execute()).content[0].text);
-    expect(payload.domains).toEqual([{ realm: "ldap", type: "ldap", comment: "Directory", tfa: "oath" }]);
+    expect(payload).toEqual({ count: 1, domains: [{ realm: "ldap", type: "ldap", comment: "Directory", tfa: "oath" }] });
     expect(JSON.stringify(payload)).not.toMatch(/bind_password|bind_dn/);
+  });
+
+  it("drops authentication domains with non-string realm or type", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/domains", status: 200, body: { data: [
+        { realm: { name: "injected" }, type: "ldap" },
+        { realm: "ldap", type: ["injected"] },
+        { realm: "pam", type: "pam" },
+      ] } },
+    ]);
+    const payload = JSON.parse((await createProxmoxListAuthDomainsTool(client).execute()).content[0].text);
+    expect(payload).toEqual({ count: 1, domains: [{ realm: "pam", type: "pam" }] });
+  });
+
+  it("does not expose an upstream authentication-domain error body", async () => {
+    fake = await startFakeProxmox([
+      { method: "GET", path: "/api2/json/access/domains", status: 403, body: { message: "synthetic-error-marker-7d1" } },
+    ]);
+    let caught: unknown;
+    try { await createProxmoxListAuthDomainsTool(client).execute(); } catch (error) { caught = error; }
+    const payload = classifyToolError(caught);
+    expect(payload).toEqual({
+      error: "Proxmox 403: Access-control read failed", code: "PROXMOX_HTTP_403", name: "ProxmoxClientError", status: 403,
+    });
+    expect(JSON.stringify(payload)).not.toContain("synthetic-error-marker-7d1");
   });
   it("lists users", async () => {
     fake = await startFakeProxmox([

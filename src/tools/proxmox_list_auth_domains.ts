@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { redact } from "../security.ts";
 import type { ClientFactory } from "./_util.ts";
 import { jsonToolResult } from "./_util.ts";
+import { accessControlRead } from "./access-control-read.ts";
 
 const Schema = Type.Object({}, { additionalProperties: false });
 const NAME = "proxmox_list_auth_domains";
@@ -15,8 +16,10 @@ export function createProxmoxListAuthDomainsTool(getClient: ClientFactory) {
       "List configured authentication domains (GET /access/domains), including whether each domain enforces TFA. Only realm, type, comment, and TFA provider are returned. Tier-1 read.",
     parameters: Schema,
     execute: async () => {
-      const domains = await getClient().get<AuthDomain[]>("/access/domains");
-      const safeDomains = domains.map((domain) => ({
+      const domains = await accessControlRead(() => getClient().get<AuthDomain[]>("/access/domains"));
+      const safeDomains = domains.filter((domain) =>
+        typeof domain?.realm === "string" && typeof domain.type === "string",
+      ).map((domain) => ({
         realm: domain.realm,
         type: domain.type,
         ...(typeof domain.comment === "string" ? { comment: domain.comment } : {}),

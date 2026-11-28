@@ -2,7 +2,8 @@ import { Type } from "@sinclair/typebox";
 import { redact } from "../security.ts";
 import type { ClientFactory } from "./_util.ts";
 import { jsonToolResult, ToolInputError, validateToolArgs } from "./_util.ts";
-import { USERID_RE } from "./proxmox_list_tokens.ts";
+import { isValidUserid } from "./proxmox_list_tokens.ts";
+import { accessControlRead } from "./access-control-read.ts";
 
 const Schema = Type.Object(
   { userid: Type.Optional(Type.String({ minLength: 1, description: "Optional user to list TFA entries for." })) },
@@ -38,16 +39,17 @@ export function createProxmoxListTfaTool(getClient: ClientFactory) {
     parameters: Schema,
     execute: async (_id?: string, raw: Record<string, unknown> = {}) => {
       const args = validateToolArgs<{ userid?: string }>(Schema, raw, NAME);
-      if (args.userid && !USERID_RE.test(args.userid)) throw new ToolInputError(`${NAME}: invalid userid "${args.userid}"`);
+      if (args.userid && !isValidUserid(args.userid)) throw new ToolInputError(`${NAME}: invalid userid "${args.userid}"`);
       const endpoint = args.userid ? `/access/tfa/${encodeURIComponent(args.userid)}` : "/access/tfa";
       if (args.userid) {
-        const entries = await getClient().get<TfaEntry[]>(endpoint);
+        const entries = await accessControlRead(() => getClient().get<TfaEntry[]>(endpoint));
         const safeEntries = entries.map(safeEntry);
         return jsonToolResult(redact({ userid: args.userid, count: safeEntries.length, entries: safeEntries }));
       }
-      const users = await getClient().get<TfaUser[]>(endpoint);
-      const safeUsers = users.map((user) => {
-        const safe: TfaUser = { userid: user.userid, entries: (user.entries ?? []).map(safeEntry) };
+      const users = await accessControlRead(() => getClient().get<TfaUser[]>(endpoint));
+      const safeUsers = users.filter((user) => typeof user?.userid === "string").map((user) => {
+        const entries = Array.isArray(user.entries) ? user.entries : [];
+        const safe: TfaUser = { userid: user.userid, entries: entries.map(safeEntry) };
         if (typeof user["totp-locked"] === "boolean") safe["totp-locked"] = user["totp-locked"];
         if (typeof user["tfa-locked-until"] === "number") safe["tfa-locked-until"] = user["tfa-locked-until"];
         return safe;
