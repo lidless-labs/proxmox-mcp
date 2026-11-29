@@ -6,6 +6,10 @@ All notable changes to proxmox-mcp are documented here. The format is based on [
 
 ## [Unreleased]
 
+### Changed
+
+- Node 20 is no longer supported. Node 22 or later is required. Node 20 reached end of life on 2026-04-30.
+
 ### Added
 
 - `proxmoxctl` exposes the remaining operator-facing Tier-1 reads, including access metadata, cluster/HA health, SDN, logs, and backup coverage. Cluster and HA status return exit 1 for unhealthy output. Access reads preserve MCP untrusted-data handling, and an inventory parity test requires an explicit CLI decision for every read tool.
