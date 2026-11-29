@@ -6,6 +6,10 @@ All notable changes to proxmox-mcp are documented here. The format is based on [
 
 ## [Unreleased]
 
+### Changed
+
+- Node 20 is no longer supported. Node 22 or later is required. Node 20 reached end of life on 2026-04-30.
+
 ### Added
 
 - `proxmox_list_unprotected_guests` lists guests Proxmox reports not covered by any backup job through `/cluster/backup-info/not-backed-up`; disabled jobs still count as coverage. Proxmox resolves `all`, `vmid`, pool, and exclude selectors. Results include only guests the token holds `VM.Audit` on, and the endpoint requires `Sys.Audit` on `/`.
