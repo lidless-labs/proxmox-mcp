@@ -9,3 +9,4 @@ cd "$(dirname "$0")/.."
 npm run typecheck
 npm test
 npm run build
+npm run smoke:package

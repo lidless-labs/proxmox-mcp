@@ -1,3 +1,4 @@
+import pkg from "../package.json" with { type: "json" };
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -182,7 +183,7 @@ if (toolMap.has(SEARCH_TOOL_NAME)) {
 }
 
 const server = new Server(
-  { name: "proxmox-mcp", version: "0.12.0" },
+  { name: "proxmox-mcp", version: pkg.version },
   { capabilities: { tools: deferred ? { listChanged: true } : {} } },
 );
 
