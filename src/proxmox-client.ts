@@ -53,9 +53,15 @@ export class ProxmoxUnreachableError extends Error {
 }
 
 const UNKNOWN_WRITE_OUTCOME = "; outcome is unknown, check proxmox_recent_tasks before retrying";
+const RESPONSE_LIMIT_MESSAGE = "response exceeded size limit";
 
 class WriteTransportError extends ProxmoxUnreachableError {}
-class ResponseLimitError extends Error {}
+class ResponseLimitError extends ProxmoxUnreachableError {
+  constructor(writeOutcome = "") {
+    super(RESPONSE_LIMIT_MESSAGE + writeOutcome);
+    this.name = "ResponseLimitError";
+  }
+}
 
 export interface ClientInstanceConfig {
   url: string;
@@ -142,7 +148,9 @@ export class ProxmoxClient {
         ]);
       } catch (e) {
         if (e instanceof ProxmoxClientError) throw e;
-        if (e instanceof ResponseLimitError) throw new ProxmoxUnreachableError(e.message);
+        if (e instanceof ResponseLimitError) {
+          throw method === "GET" ? e : new ResponseLimitError(UNKNOWN_WRITE_OUTCOME);
+        }
         if (timedOut) {
           const writeOutcome = method === "GET" ? "" : UNKNOWN_WRITE_OUTCOME;
           lastErr = new ProxmoxUnreachableError(`request timed out after ${requestTimeoutMs} ms${writeOutcome}`);
@@ -181,7 +189,7 @@ export class ProxmoxClient {
         text = await res.text();
       }
     } catch (error) {
-      if (error instanceof ProxmoxClientError || method === "GET") throw error;
+      if (error instanceof ProxmoxClientError || error instanceof ResponseLimitError || method === "GET") throw error;
       const reason = error instanceof Error ? error.message : String(error);
       throw new WriteTransportError(reason + UNKNOWN_WRITE_OUTCOME);
     }
@@ -221,6 +229,11 @@ function isRedirect(status: number): boolean {
   return [301, 302, 303, 307, 308].includes(status);
 }
 
+function responseLimitError(status: number): ProxmoxClientError | ResponseLimitError {
+  if (status >= 200 && status < 300) return new ResponseLimitError();
+  return new ProxmoxClientError(status, RESPONSE_LIMIT_MESSAGE);
+}
+
 async function readFetchBody(body: Response["body"], status: number): Promise<string> {
   if (!body) return "";
   const reader = body.getReader();
@@ -234,9 +247,7 @@ async function readFetchBody(body: Response["body"], status: number): Promise<st
       received += value.byteLength;
       if (received > MAX_DECODED_BYTES) {
         void reader.cancel().catch(() => {});
-        const message = "response exceeded size limit";
-        if (status < 200 || status >= 300) throw new ProxmoxClientError(status, message);
-        throw new ResponseLimitError(message);
+        throw responseLimitError(status);
       }
       chunks.push(value);
     }
@@ -279,7 +290,7 @@ function nodeRequest(
         res.on("data", (chunk: Buffer) => {
           received += chunk.length;
           if (received > MAX_RESPONSE_BYTES) {
-            reject(new Error("response exceeded size limit"));
+            reject(responseLimitError(status));
             req.destroy();
             return;
           }
@@ -293,7 +304,10 @@ function nodeRequest(
               text: async () => text,
             });
           } catch (error) {
-            reject(error);
+            // zlib reports maxOutputLength overflow with ERR_BUFFER_TOO_LARGE.
+            reject((error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE"
+              ? responseLimitError(status)
+              : error);
           }
         });
       },

@@ -4,7 +4,7 @@ import { request } from "node:https";
 import { Readable } from "node:stream";
 import { gzipSync } from "node:zlib";
 import { afterEach, expect, it, vi } from "vitest";
-import { ProxmoxClient } from "../src/proxmox-client.ts";
+import { ProxmoxClient, ProxmoxClientError, ProxmoxUnreachableError } from "../src/proxmox-client.ts";
 
 vi.mock("node:https", () => ({ request: vi.fn() }));
 
@@ -32,6 +32,7 @@ function mockHttps(statusCode: number, headers: Record<string, string>, chunks: 
         req.emit("close");
       });
     }),
+    write: vi.fn(),
     end: vi.fn(),
   });
   vi.mocked(request).mockImplementationOnce((_url, _options, callback) => {
@@ -130,12 +131,41 @@ it("decodes in-limit HTTPS content", async () => {
   await expect(client(true).get("/version")).resolves.toBe("café");
 });
 
-it("destroys the HTTPS request when streamed bytes exceed the limit", async () => {
-  const req = mockHttps(200, {}, [Buffer.alloc(limit), Buffer.alloc(1)]);
+it.each([
+  ["wire", "GET", 200],
+  ["wire", "GET", 400],
+  ["wire", "POST", 200],
+  ["wire", "POST", 400],
+  ["decoded", "GET", 200],
+  ["decoded", "GET", 400],
+  ["decoded", "POST", 200],
+  ["decoded", "POST", 400],
+] as const)("treats the HTTPS %s limit as terminal for %s HTTP %i", async (cap, method, status) => {
+  const req = cap === "wire"
+    ? mockHttps(status, {}, [Buffer.alloc(limit), Buffer.alloc(1)])
+    : mockHttps(status, { "content-encoding": "gzip" }, [gzipSync(Buffer.alloc(limit + 1))]);
+  const proxmox = client(true);
+  const result = method === "GET"
+    ? proxmox.get("/fixture")
+    : proxmox.post("/fixture", { fixture: true });
 
-  await expect(client(true).get("/version", { retry: false }))
-    .rejects.toThrow("response exceeded size limit");
-  expect(req.destroy).toHaveBeenCalledOnce();
+  if (status === 400) {
+    await expect(result).rejects.toBeInstanceOf(ProxmoxClientError);
+    await expect(result).rejects.toMatchObject({
+      status: 400,
+      message: "Proxmox 400: response exceeded size limit",
+    });
+  } else {
+    await expect(result).rejects.toBeInstanceOf(ProxmoxUnreachableError);
+    await expect(result).rejects.toMatchObject({
+      name: "ResponseLimitError",
+      message: method === "GET"
+        ? "Proxmox unreachable: response exceeded size limit"
+        : "Proxmox unreachable: response exceeded size limit; outcome is unknown, check proxmox_recent_tasks before retrying",
+    });
+  }
+  expect(request).toHaveBeenCalledOnce();
+  if (cap === "wire") expect(req.destroy).toHaveBeenCalledOnce();
 });
 
 it("rejects HTTPS redirects before decoding the body or issuing another request", async () => {
