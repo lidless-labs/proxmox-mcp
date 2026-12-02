@@ -13,6 +13,8 @@ permissions:
 jobs:
   publish:
     name: npm
+    # Publish only from a version tag ref, including manual dispatches.
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: npm
     env:
