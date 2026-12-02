@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { startFakeProxmox, FakeProxmox } from "./fake-proxmox.ts";
 import { ProxmoxClient, ProxmoxClientError, ProxmoxUnreachableError } from "../src/proxmox-client.ts";
 
@@ -6,6 +6,77 @@ let fake: FakeProxmox | null = null;
 afterEach(async () => { if (fake) await fake.close(); fake = null; });
 
 describe("ProxmoxClient", () => {
+  describe.each(["post", "put", "delete"] as const)("%s transport failures", (method) => {
+    it.each([
+      {
+        failure: "connection reset",
+        fetchResponse: async () => { throw new Error("connection reset"); },
+        message: "connection reset",
+      },
+      {
+        failure: "response body read",
+        fetchResponse: async () => ({
+          status: 200,
+          text: async () => { throw new Error("response body dropped"); },
+        }),
+        message: "response body dropped",
+      },
+      {
+        failure: "timeout",
+        fetchResponse: () => new Promise<never>(() => {}),
+        message: "request timed out after 250 ms",
+      },
+    ])("does not send or schedule a retry after $failure", async ({ fetchResponse, message }) => {
+      vi.useFakeTimers();
+      const scheduleTimeout = vi.spyOn(globalThis, "setTimeout");
+      const fetchMock = vi.fn(fetchResponse);
+      vi.stubGlobal("fetch", fetchMock);
+      try {
+        const client = new ProxmoxClient(
+          { url: "https://pve.example:8006", tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure: false },
+          { requestTimeoutMs: 250, retryDelayMs: 5 },
+        );
+        const result = method === "delete" ? client.delete("/resource") : client[method]("/resource", {});
+        const outcome = result.catch((error: unknown) => error);
+
+        await vi.runAllTimersAsync();
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(scheduleTimeout).toHaveBeenCalledTimes(1);
+        expect(scheduleTimeout).toHaveBeenCalledWith(expect.any(Function), 250);
+        expect(vi.getTimerCount()).toBe(0);
+        const error = await outcome;
+        expect(error).toBeInstanceOf(ProxmoxUnreachableError);
+        expect(error).toHaveProperty(
+          "message",
+          `Proxmox unreachable: ${message}; outcome is unknown, check proxmox_recent_tasks before retrying`,
+        );
+      } finally {
+        vi.unstubAllGlobals();
+        scheduleTimeout.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it.each([
+    { status: 400, errorType: ProxmoxClientError, message: "Proxmox 400: invalid input", attempts: 1 },
+    { status: 503, errorType: ProxmoxUnreachableError, message: "Proxmox unreachable: HTTP 503", attempts: 2 },
+  ])("preserves the write behavior for a resolved HTTP $status", async ({ status, errorType, message, attempts }) => {
+    fake = await startFakeProxmox([
+      { method: "POST", path: "/api2/json/resource", status, body: { message: "invalid input" } },
+    ]);
+    const client = new ProxmoxClient(
+      { url: fake.baseUrl, tokenId: "u@pam!t", tokenSecret: "secret", tlsInsecure: false },
+      { retryDelayMs: 5 },
+    );
+
+    const result = client.post("/resource", {});
+    await expect(result).rejects.toBeInstanceOf(errorType);
+    await expect(result).rejects.toHaveProperty("message", message);
+    expect(fake.requests).toHaveLength(attempts);
+  });
+
   it.each([
     { transport: "fetch", tlsInsecure: false },
     { transport: "insecure TLS", tlsInsecure: true },

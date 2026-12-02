@@ -52,6 +52,10 @@ export class ProxmoxUnreachableError extends Error {
   }
 }
 
+const UNKNOWN_WRITE_OUTCOME = "; outcome is unknown, check proxmox_recent_tasks before retrying";
+
+class WriteTransportError extends ProxmoxUnreachableError {}
+
 export interface ClientInstanceConfig {
   url: string;
   tokenId: string;
@@ -138,14 +142,12 @@ export class ProxmoxClient {
       } catch (e) {
         if (e instanceof ProxmoxClientError) throw e;
         if (timedOut) {
-          const writeOutcome = method === "GET"
-            ? ""
-            : "; outcome is unknown, check proxmox_recent_tasks before retrying";
+          const writeOutcome = method === "GET" ? "" : UNKNOWN_WRITE_OUTCOME;
           lastErr = new ProxmoxUnreachableError(`request timed out after ${requestTimeoutMs} ms${writeOutcome}`);
           if (method !== "GET" || attempt > 0) throw lastErr;
         } else if (e instanceof ProxmoxUnreachableError) {
           lastErr = e;
-          if (attempt > 0) throw e;
+          if (e instanceof WriteTransportError || attempt > 0) throw e;
         } else {
           lastErr = new ProxmoxUnreachableError((e as Error).message);
           if (attempt > 0) throw lastErr;
@@ -165,20 +167,31 @@ export class ProxmoxClient {
     body: string | undefined,
     signal: AbortSignal,
   ): Promise<T> {
-    const res = await this.fetchUrl(url, method, headers, body, signal);
-    if (res.status >= 200 && res.status < 300) {
-      const text = await res.text();
+    let status: number;
+    let gatewayError: ProxmoxUnreachableError | undefined;
+    let text = "";
+    try {
+      const res = await this.fetchUrl(url, method, headers, body, signal);
+      status = res.status;
+      if ([502, 503, 504].includes(status)) {
+        gatewayError = new ProxmoxUnreachableError(`HTTP ${status}`);
+      } else {
+        text = await res.text();
+      }
+    } catch (error) {
+      if (method === "GET") throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new WriteTransportError(reason + UNKNOWN_WRITE_OUTCOME);
+    }
+    if (gatewayError) throw gatewayError;
+    if (status >= 200 && status < 300) {
       if (!text) return undefined as T;
       const parsed = JSON.parse(text);
       return (parsed && typeof parsed === "object" && "data" in parsed ? parsed.data : parsed) as T;
     }
-    if ([502, 503, 504].includes(res.status)) {
-      throw new ProxmoxUnreachableError(`HTTP ${res.status}`);
-    }
-    const errText = await res.text();
-    let msg = errText;
-    try { msg = (JSON.parse(errText) as { message?: string }).message ?? errText; } catch {}
-    throw new ProxmoxClientError(res.status, msg);
+    let msg = text;
+    try { msg = (JSON.parse(text) as { message?: string }).message ?? text; } catch {}
+    throw new ProxmoxClientError(status, msg);
   }
 
   private async fetchUrl(
