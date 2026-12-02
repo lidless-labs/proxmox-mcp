@@ -15,10 +15,11 @@ describe("ProxmoxClient", () => {
       },
       {
         failure: "response body read",
-        fetchResponse: async () => ({
-          status: 200,
-          text: async () => { throw new Error("response body dropped"); },
-        }),
+        fetchResponse: async () => new Response(new ReadableStream({
+          start(controller) {
+            controller.error(new Error("response body dropped"));
+          },
+        })),
         message: "response body dropped",
       },
       {

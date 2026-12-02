@@ -1,7 +1,7 @@
 import { request as httpsRequest } from "node:https";
 import { gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
 
-// Bounds for the insecure-TLS request path, well above the tool output cap.
+// Response bounds are well above the tool output cap.
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MAX_DECODED_BYTES = 16 * 1024 * 1024;
 
@@ -53,8 +53,15 @@ export class ProxmoxUnreachableError extends Error {
 }
 
 const UNKNOWN_WRITE_OUTCOME = "; outcome is unknown, check proxmox_recent_tasks before retrying";
+const RESPONSE_LIMIT_MESSAGE = "response exceeded size limit";
 
 class WriteTransportError extends ProxmoxUnreachableError {}
+class ResponseLimitError extends ProxmoxUnreachableError {
+  constructor(writeOutcome = "") {
+    super(RESPONSE_LIMIT_MESSAGE + writeOutcome);
+    this.name = "ResponseLimitError";
+  }
+}
 
 export interface ClientInstanceConfig {
   url: string;
@@ -141,6 +148,9 @@ export class ProxmoxClient {
         ]);
       } catch (e) {
         if (e instanceof ProxmoxClientError) throw e;
+        if (e instanceof ResponseLimitError) {
+          throw method === "GET" ? e : new ResponseLimitError(UNKNOWN_WRITE_OUTCOME);
+        }
         if (timedOut) {
           const writeOutcome = method === "GET" ? "" : UNKNOWN_WRITE_OUTCOME;
           lastErr = new ProxmoxUnreachableError(`request timed out after ${requestTimeoutMs} ms${writeOutcome}`);
@@ -179,7 +189,7 @@ export class ProxmoxClient {
         text = await res.text();
       }
     } catch (error) {
-      if (method === "GET") throw error;
+      if (error instanceof ProxmoxClientError || error instanceof ResponseLimitError || method === "GET") throw error;
       const reason = error instanceof Error ? error.message : String(error);
       throw new WriteTransportError(reason + UNKNOWN_WRITE_OUTCOME);
     }
@@ -202,13 +212,50 @@ export class ProxmoxClient {
     signal?: AbortSignal,
   ): Promise<{ status: number; text(): Promise<string> }> {
     if (!this.usesInsecureTls) {
-      return fetch(url, { method, headers, body, signal });
+      const res = await fetch(url, { method, headers, body, signal, redirect: "manual" });
+      if (isRedirect(res.status)) {
+        void res.body?.cancel().catch(() => {});
+        throw new ProxmoxClientError(res.status, "redirects are not allowed");
+      }
+      return { status: res.status, text: () => readFetchBody(res.body, res.status) };
     }
     return nodeRequest(url, method, headers, body, false, signal);
   }
 }
 
 function sleep(ms: number) { return new Promise<void>((r) => setTimeout(r, ms)); }
+
+function isRedirect(status: number): boolean {
+  return [301, 302, 303, 307, 308].includes(status);
+}
+
+function responseLimitError(status: number): ProxmoxClientError | ResponseLimitError {
+  if (status >= 200 && status < 300) return new ResponseLimitError();
+  return new ProxmoxClientError(status, RESPONSE_LIMIT_MESSAGE);
+}
+
+async function readFetchBody(body: Response["body"], status: number): Promise<string> {
+  if (!body) return "";
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      // Fetch exposes decoded bytes, regardless of Content-Encoding.
+      received += value.byteLength;
+      if (received > MAX_DECODED_BYTES) {
+        void reader.cancel().catch(() => {});
+        throw responseLimitError(status);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks, received));
+}
 
 function nodeRequest(
   url: string,
@@ -228,16 +275,23 @@ function nodeRequest(
       parsed,
       { method, headers: requestHeaders, rejectUnauthorized },
       (res) => {
+        const status = res.statusCode ?? 0;
+        res.on("error", reject);
+        if (isRedirect(status)) {
+          reject(new ProxmoxClientError(status, "redirects are not allowed"));
+          req.destroy();
+          return;
+        }
         const chunks: Buffer[] = [];
         let received = 0;
-        res.on("error", reject);
         res.on("close", () => {
           if (!res.complete) reject(new Error("response closed before completion"));
         });
         res.on("data", (chunk: Buffer) => {
           received += chunk.length;
           if (received > MAX_RESPONSE_BYTES) {
-            req.destroy(new Error("response exceeded size limit"));
+            reject(responseLimitError(status));
+            req.destroy();
             return;
           }
           chunks.push(chunk);
@@ -246,11 +300,14 @@ function nodeRequest(
           try {
             const text = decodeBody(Buffer.concat(chunks), res.headers["content-encoding"]).toString("utf8");
             resolve({
-              status: res.statusCode ?? 0,
+              status,
               text: async () => text,
             });
           } catch (error) {
-            reject(error);
+            // zlib reports maxOutputLength overflow with ERR_BUFFER_TOO_LARGE.
+            reject((error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE"
+              ? responseLimitError(status)
+              : error);
           }
         });
       },
