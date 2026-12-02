@@ -6,6 +6,13 @@ All notable changes to proxmox-mcp are documented here. The format is based on [
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-02
+
+### Fixed
+
+- MCP initialization reports the installed package version. CI and npm
+  publishing check that value using the installed package.
+
 ## [0.13.0] - 2026-12-02
 
 ### Changed
