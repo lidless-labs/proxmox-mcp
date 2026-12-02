@@ -55,6 +55,7 @@ export class ProxmoxUnreachableError extends Error {
 const UNKNOWN_WRITE_OUTCOME = "; outcome is unknown, check proxmox_recent_tasks before retrying";
 
 class WriteTransportError extends ProxmoxUnreachableError {}
+class ResponseLimitError extends Error {}
 
 export interface ClientInstanceConfig {
   url: string;
@@ -141,6 +142,7 @@ export class ProxmoxClient {
         ]);
       } catch (e) {
         if (e instanceof ProxmoxClientError) throw e;
+        if (e instanceof ResponseLimitError) throw new ProxmoxUnreachableError(e.message);
         if (timedOut) {
           const writeOutcome = method === "GET" ? "" : UNKNOWN_WRITE_OUTCOME;
           lastErr = new ProxmoxUnreachableError(`request timed out after ${requestTimeoutMs} ms${writeOutcome}`);
@@ -179,7 +181,7 @@ export class ProxmoxClient {
         text = await res.text();
       }
     } catch (error) {
-      if (method === "GET") throw error;
+      if (error instanceof ProxmoxClientError || method === "GET") throw error;
       const reason = error instanceof Error ? error.message : String(error);
       throw new WriteTransportError(reason + UNKNOWN_WRITE_OUTCOME);
     }
@@ -207,7 +209,7 @@ export class ProxmoxClient {
         void res.body?.cancel().catch(() => {});
         throw new ProxmoxClientError(res.status, "redirects are not allowed");
       }
-      return { status: res.status, text: () => readFetchBody(res.body) };
+      return { status: res.status, text: () => readFetchBody(res.body, res.status) };
     }
     return nodeRequest(url, method, headers, body, false, signal);
   }
@@ -219,7 +221,7 @@ function isRedirect(status: number): boolean {
   return [301, 302, 303, 307, 308].includes(status);
 }
 
-async function readFetchBody(body: Response["body"]): Promise<string> {
+async function readFetchBody(body: Response["body"], status: number): Promise<string> {
   if (!body) return "";
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
@@ -232,7 +234,9 @@ async function readFetchBody(body: Response["body"]): Promise<string> {
       received += value.byteLength;
       if (received > MAX_DECODED_BYTES) {
         void reader.cancel().catch(() => {});
-        throw new Error("response exceeded size limit");
+        const message = "response exceeded size limit";
+        if (status < 200 || status >= 300) throw new ProxmoxClientError(status, message);
+        throw new ResponseLimitError(message);
       }
       chunks.push(value);
     }

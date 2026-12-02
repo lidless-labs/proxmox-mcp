@@ -62,17 +62,47 @@ it("reads in-limit fetch content across UTF-8 chunk boundaries", async () => {
 
 it("cancels fetch streaming when decoded bytes exceed the limit", async () => {
   const cancel = vi.fn();
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(new ReadableStream({
+  const fetchMock = vi.fn(async () => new Response(new ReadableStream({
     start(controller) {
       controller.enqueue(new Uint8Array(limit));
       controller.enqueue(new Uint8Array(1));
     },
     cancel,
-  }), { headers: { "content-length": "100", "content-encoding": "gzip" } })));
+  }), { headers: { "content-length": "100", "content-encoding": "gzip" } }));
+  vi.stubGlobal("fetch", fetchMock);
 
-  await expect(client().get("/version", { retry: false, timeoutMs: 250 }))
+  await expect(client().get("/version", { timeoutMs: 250 }))
     .rejects.toThrow("response exceeded size limit");
+  expect(fetchMock).toHaveBeenCalledOnce();
   expect(cancel).toHaveBeenCalledOnce();
+});
+
+it.each([
+  [200, /response exceeded size limit.*outcome is unknown/],
+  [400, /Proxmox 400: response exceeded size limit/],
+])("does not resend a POST when the HTTP %i response exceeds the limit", async (status, message) => {
+  const cancel = vi.fn();
+  const fetchMock = vi.fn(async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(limit));
+      controller.enqueue(new Uint8Array(1));
+    },
+    cancel,
+  }), { status }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  await expect(client().post("/fixture", { fixture: true })).rejects.toThrow(message);
+  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it("preserves a redirect status on a write without resending", async () => {
+  const fetchMock = vi.fn(async () => new Response(null, { status: 307, headers: { location } }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  await expect(client().post("/fixture", { fixture: true }))
+    .rejects.toMatchObject({ status: 307, message: "Proxmox 307: redirects are not allowed" });
+  expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it("disables fetch redirect following and cancels the redirect body", async () => {
