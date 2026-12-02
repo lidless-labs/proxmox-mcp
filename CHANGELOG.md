@@ -2,9 +2,11 @@
 
 All notable changes to proxmox-mcp are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.
 
-> proxmox-mcp is WIP and pre-1.0. The latest published version is `0.11.0`; anything under `[Unreleased]` is in the repository but not yet in a tagged release.
+> proxmox-mcp is WIP and pre-1.0. Changes under `[Unreleased]` are in the repository and await a tagged release.
 
 ## [Unreleased]
+
+## [0.13.0] - 2026-12-02
 
 ### Changed
 
@@ -12,19 +14,27 @@ All notable changes to proxmox-mcp are documented here. The format is based on [
 
 ### Added
 
+- Added read tools for TFA, groups, authentication domains, node logs, and firewall logs.
+
 - `proxmoxctl` exposes the remaining operator-facing Tier-1 reads, including access metadata, cluster/HA health, SDN, logs, and backup coverage. Cluster and HA status return exit 1 for unhealthy output. Access reads preserve MCP untrusted-data handling, and an inventory parity test requires an explicit CLI decision for every read tool.
 
-- `proxmox_list_unprotected_guests` lists guests Proxmox reports not covered by any backup job through `/cluster/backup-info/not-backed-up`; disabled jobs still count as coverage. Proxmox resolves `all`, `vmid`, pool, and exclude selectors. Results include only guests the token holds `VM.Audit` on, and the endpoint requires `Sys.Audit` on `/`.
+- `proxmox_list_unprotected_guests` lists guests Proxmox reports not covered by any backup job through `/cluster/backup-info/not-backed-up`. Disabled jobs still count as coverage. Proxmox resolves `all`, `vmid`, pool, and exclude selectors. Results include only guests the token holds `VM.Audit` on, and the endpoint requires `Sys.Audit` on `/`.
 
 ### Fixed
 
+- Proxmox API clients reject redirects and stop reading responses at the size limit. Oversized errors preserve their HTTP status, and oversized successful writes report an unknown outcome.
+
 - POST, PUT, and DELETE report an unknown outcome after a connection failure or interrupted response-body read and do not retry the write. Check `proxmox_recent_tasks` before retrying.
 
-- Proxmox API requests now have a configurable deadline (`PROXMOX_REQUEST_TIMEOUT_MS`, default 30000 ms) that covers response-body reads. Timed-out GETs keep the single retry; timed-out writes are reported as having an unknown outcome and are not retried.
+- Proxmox API requests now have a configurable deadline (`PROXMOX_REQUEST_TIMEOUT_MS`, default 30000 ms) that covers response-body reads. Timed-out GETs keep the single retry. Timed-out writes report an unknown outcome and stop.
 - Tool annotations: `tools/list` now reports `destructiveHint: true` for the safe-write tools that execute commands, write files, stop, reset, reboot or suspend workloads, delete pools, tokens, backup jobs, firewall rules, HA resources and replication jobs, or change credentials, permissions, firewall state, disk placement or guest configuration. The four confirm-gated guest reads report `readOnlyHint: true`. `idempotentHint` is set where it holds, and `openWorldHint` is stated on every tool. Gates and tiers are unchanged.
 - Successful tool results now pass through secret redaction, as errors already did.
 - Tool results above `PROXMOX_MAX_RESULT_BYTES` (default 100000) are replaced by a small JSON envelope instead of being returned whole. Upstream error text is capped at 2000 characters.
-- `PROXMOX_URL` must be an http(s) URL and `PROXMOX_SSH_PORT` must be an integer from 1 to 65535; invalid values fail at startup with a `ConfigError` instead of producing `NaN` or a confusing connection error.
+- `PROXMOX_URL` must be an http(s) URL and `PROXMOX_SSH_PORT` must be an integer from 1 to 65535. Invalid values fail at startup with a `ConfigError` instead of producing `NaN` or a confusing connection error.
+
+### Security
+
+- Updated the resolved production `cross-spawn` dependency to 7.1.2.
 
 ## [0.12.0] - 2026-10-19
 
