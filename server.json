@@ -1,0 +1,44 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.lidless-labs/proxmox-mcp",
+  "title": "Proxmox VE MCP Server & CLI",
+  "description": "Proxmox VE MCP server and CLI for VMs, LXC containers, storage, and nodes with gated writes.",
+  "version": "0.13.2",
+  "websiteUrl": "https://lidless.dev/proxmox-mcp",
+  "repository": {
+    "url": "https://github.com/lidless-labs/proxmox-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@solomonneas/proxmox-mcp",
+      "version": "0.13.2",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "PROXMOX_URL",
+          "description": "Configuration value for PROXMOX_URL",
+          "isRequired": true,
+          "isSecret": false
+        },
+        {
+          "name": "PROXMOX_TOKEN_ID",
+          "description": "Configuration value for PROXMOX_TOKEN_ID",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "PROXMOX_TOKEN_SECRET",
+          "description": "Configuration value for PROXMOX_TOKEN_SECRET",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

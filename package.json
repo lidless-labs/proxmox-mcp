@@ -1,6 +1,6 @@
 {
   "name": "@solomonneas/proxmox-mcp",
-  "version": "0.13.1",
+  "version": "0.13.2",
   "description": "MCP server exposing Proxmox VE read + safe-write tools (incl. in-container exec)",
   "type": "module",
   "openclaw": {
@@ -78,5 +78,22 @@
       "undici": "8.14.0",
       "zod": "4.6.7"
     }
-  }
+  },
+  "mcpName": "io.github.lidless-labs/proxmox-mcp",
+  "keywords": [
+    "proxmox",
+    "proxmox-ve",
+    "proxmox-mcp",
+    "homelab",
+    "virtualization",
+    "lxc",
+    "self-hosted",
+    "cli",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "claude-code",
+    "cursor",
+    "lidless-labs"
+  ]
 }

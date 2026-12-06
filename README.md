@@ -139,6 +139,38 @@ The bundled OpenClaw plugin registers the same 102 tools in full registration mo
 
 [Gate functions](src/gates.ts) · [MCP annotations](src/registry.ts) · [Smoke cleanup](src/tools/proxmox_cleanup_smoke_resources.ts) · [Backup restore](src/tools/proxmox_restore_backup.ts) · [Security guidance](SECURITY.md)
 
+## Why not `pvesh`, Ansible, or ungated Proxmox MCP servers?
+
+| Tool | Scope | Write safety for AI agents | Local CLI included |
+| --- | --- | --- | --- |
+| **proxmox-mcp** | VMs, LXC containers, storage, nodes, backups, and cluster status over Proxmox API | Every write and destructive action gated before the API sees it | Yes (`proxmoxctl` / `proxops`) |
+| `pvesh` / `qm` / `pct` | Full local node admin over SSH | No agent guardrails | Node-local CLI only |
+| Ansible / Terraform | Declarative provisioning and IaC | Explicit plan/apply workflow | CLI only, no interactive MCP |
+| Minimal Proxmox MCP wrappers | Thin API pass-throughs | Often expose stop/delete without confirmation tiers | Usually no |
+
+Keep Terraform or Ansible for reproducible infrastructure provisioning. Use `proxmox-mcp` when you want an AI client or operator shell (`proxmoxctl`) to inspect cluster health, check storage, and run guarded VM or LXC operations without risking an accidental destroy call.
+
+## FAQ
+
+**Can an AI agent delete a VM or container by mistake?**
+No. Mutating and destructive verbs are gated behind explicit environment policy and confirmation checks before any Proxmox API write runs.
+
+**Does `proxmox-mcp` require SSH root access to my Proxmox host?**
+No. It authenticates over HTTPS to the Proxmox VE API using a scoped API token (`PROXMOX_TOKEN_ID` and `PROXMOX_TOKEN_SECRET`).
+
+**How do I handle Proxmox's default self-signed TLS certificate?**
+Supply your cluster CA bundle via the TLS CA configuration, or opt in explicitly for isolated lab setups as documented in the configuration section.
+
+## Part of Lidless Labs
+
+`proxmox-mcp` is maintained by [Lidless Labs](https://lidless.dev) ([GitHub](https://github.com/lidless-labs)). Related Proxmox and homelab tools:
+
+- [proxguard](https://github.com/lidless-labs/proxguard) - Proxmox VE security auditor with CIS benchmarks and remediation scripts
+- [lidless-proxmox](https://github.com/lidless-labs/lidless-proxmox) - one-command Proxmox LXC installers with post-install verification
+- [soc-stack](https://github.com/lidless-labs/soc-stack) - one-command self-hosted SOC lab for Proxmox VE
+- [watchtower](https://github.com/lidless-labs/watchtower) - self-hosted NOC dashboard for LibreNMS and Proxmox VE
+- [adguardctrl](https://github.com/lidless-labs/adguardctrl) - AdGuard Home CLI and MCP server with confirm-gated writes
+
 ## Development
 
 The following commands run from a source checkout. `./scripts/verify` runs type checking, the test suite, the build, and a packaged stdio smoke check. The tests use a fake Proxmox instance. `npm run dev` starts the stdio server from TypeScript and uses the configuration above. [Verification script](scripts/verify) · [Package smoke check](scripts/verify-package.mjs) · [Development commands](package.json)
