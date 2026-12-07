@@ -60,7 +60,7 @@ Version 0.13.1 lists **102 tools** by default over stdio and HTTP. The counts be
 | Reads | 49 | `proxmox_list_vms`, `proxmox_list_unprotected_guests`, `proxmox_node_journal`, `proxmox_firewall_log` |
 | Guest reads with confirmation | 4 | `proxmox_list_directory`, `proxmox_read_file`, `proxmox_service_status`, `proxmox_stat_path` |
 | Other tools with confirmation | 40 | `proxmox_start_resource`, `proxmox_snapshot_resource`, `proxmox_exec`, `proxmox_set_acl` |
-| Destructive tier | 9 | `proxmox_destroy_resource`, `proxmox_node_power`, `proxmox_restore_backup` |
+| Destructive access tier | 9 | `proxmox_destroy_resource`, `proxmox_node_power`, `proxmox_restore_backup` |
 
 The full inventory is below. Each name starts with `proxmox_`.
 
@@ -118,7 +118,7 @@ The full inventory is below. Each name starts with `proxmox_`.
 </details>
 
 <details>
-<summary>Destructive tier</summary>
+<summary>Destructive access tier</summary>
 
 `cleanup_smoke_resources`, `delete_snapshot`, `delete_storage`, `delete_volume`, `destroy_resource`
 
@@ -132,9 +132,23 @@ The bundled OpenClaw plugin registers the same 102 tools in full registration mo
 
 ## Safety
 
+Executor v2 requests approval for tools marked `destructiveHint: true` in
+`tools/list`. That includes the nine tools in the destructive access tier and
+these 26 operations that require `confirm: true` at the handler.
+
+| Operation | Tools (`proxmox_` prefix) |
+| --- | --- |
+| Guest commands and file changes | `exec`, `write_file` |
+| Workload and service interruptions | `cancel_task`, `convert_to_template`, `reboot_resource`, `reset_resource`, `service_restart`, `service_stop`, `stop_resource`, `suspend_resource` |
+| Removal of configuration or credentials | `delete_backup_job`, `delete_firewall_rule`, `delete_ha_resource`, `delete_pool`, `delete_replication`, `delete_token` |
+| Credential, access, and configuration changes | `create_token`, `set_acl`, `set_firewall_enabled`, `update_container_config`, `update_pool`, `update_vm_config` |
+| Guest migration and storage changes | `download_url`, `migrate_resource`, `move_disk`, `resize_disk` |
+
+The handlers check the following arguments on each call.
+
 - The 49 read tools take no confirmation flag. The four guest reads require `confirm: true` even though MCP marks them with `readOnlyHint: true`.
 - The other 40 tools in the confirmation tier also require `confirm: true`. That includes guest command execution and changes to services, guest configuration, and permissions.
-- Destructive actions require `confirm: true`, `destructive: true`, and `PROXMOX_ENABLE_DESTRUCTIVE=1` on the server. `proxmox_cleanup_smoke_resources` previews by default and requires the destructive gates for deletion. `proxmox_restore_backup` requires confirmation to restore to a new VMID. Overwriting an existing VMID also requires `force: true` and the destructive gates.
+- Tools in the destructive access tier require `confirm: true`, `destructive: true`, and `PROXMOX_ENABLE_DESTRUCTIVE=1` on the server. `proxmox_cleanup_smoke_resources` previews by default and requires the destructive gates for deletion. `proxmox_restore_backup` requires confirmation to restore to a new VMID. Overwriting an existing VMID also requires `force: true` and the destructive gates.
 - MCP annotations help clients present calls for approval. The tool handlers enforce the gates. Use a read-only Proxmox token to limit API permissions and scope any SSH credentials separately.
 
 [Gate functions](src/gates.ts) · [MCP annotations](src/registry.ts) · [Smoke cleanup](src/tools/proxmox_cleanup_smoke_resources.ts) · [Backup restore](src/tools/proxmox_restore_backup.ts) · [Security guidance](SECURITY.md)

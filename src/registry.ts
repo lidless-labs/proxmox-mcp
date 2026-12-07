@@ -3,13 +3,9 @@
 // loading pilot. It adds declarative metadata ALONGSIDE the existing tool
 // descriptors without changing any executor or safety gate.
 //
-// SAFETY INVARIANT: the access tier below is a SECOND surface of a fact the
-// executor already enforces through gates.ts (assertConfirmedWrite /
-// assertDestructive / assertEnvFlag). It is descriptive metadata, never the
-// enforcement point. A tool is safe because its executor calls the gate, not
-// because this map labels it. `tests/registry-tier-consistency.test.ts` derives
-// the tier independently from the executor source (following delegation into
-// shared tool helpers) and fails if this map ever drifts from the real gate.
+// The access tier describes the gates enforced by the handler.
+// tests/registry-consistency.test.ts derives it independently from handler
+// source, including delegated gates. The approval tier drives MCP annotations.
 
 export type ToolTier = "read" | "safe-write" | "destructive";
 
@@ -148,12 +144,7 @@ export function annotationsForTier(tier: ToolTier): ToolAnnotations {
   }
 }
 
-// The access tier says which gate arguments a call must carry. It does not say how
-// disruptive the call is: a safe-write tool can still run a command in a guest, stop a
-// workload, revoke a credential or change permissions. Clients that ask a person before
-// running a tool key on destructiveHint being exactly true, so the tools below carry the
-// hint while keeping the gate they enforce. Moving them to the destructive tier instead
-// would change the gate arguments every caller has to send.
+// Confirm-gated operations that need the destructive approval tier in MCP clients.
 export const DESTRUCTIVE_HINT_TOOLS: ReadonlySet<string> = new Set([
   "proxmox_cancel_task",
   "proxmox_convert_to_template",
@@ -183,8 +174,7 @@ export const DESTRUCTIVE_HINT_TOOLS: ReadonlySet<string> = new Set([
   "proxmox_write_file",
 ]);
 
-// Guest reads sit behind confirm:true because they reach into a guest over SSH, but they
-// change nothing, so they are reported read-only.
+// Guest inspection uses the read approval tier and requires handler confirmation.
 export const READ_ONLY_HINT_TOOLS: ReadonlySet<string> = new Set([
   "proxmox_list_directory",
   "proxmox_read_file",
@@ -213,20 +203,20 @@ export const IDEMPOTENT_HINT_TOOLS: ReadonlySet<string> = new Set([
 // exec runs an unrestricted shell command that can contact any host.
 export const OPEN_WORLD_HINT_TOOLS: ReadonlySet<string> = new Set(["proxmox_download_url", "proxmox_exec"]);
 
-// Annotations reported in tools/list for a registered tool: the tier baseline plus the
-// hint sets above. A hint set can only raise the warning level (destructive) or mark a
-// confirm-gated guest read as read-only; it never changes the tier or the gate.
+export function approvalTierForTool(name: string): ToolTier {
+  const accessTier = tierForTool(name);
+  if (accessTier !== "safe-write") return accessTier;
+  if (DESTRUCTIVE_HINT_TOOLS.has(name)) return "destructive";
+  if (READ_ONLY_HINT_TOOLS.has(name)) return "read";
+  return accessTier;
+}
+
 export function annotationsForTool(name: string): ToolAnnotations {
   // An omitted openWorldHint means true to a client, so state it for every tool.
-  const openWorldHint = OPEN_WORLD_HINT_TOOLS.has(name);
-  const annotations = annotationsForTier(tierForTool(name));
-  if (annotations.readOnlyHint !== true && DESTRUCTIVE_HINT_TOOLS.has(name)) {
-    annotations.destructiveHint = true;
-  }
-  if (READ_ONLY_HINT_TOOLS.has(name)) {
-    return { readOnlyHint: true, openWorldHint };
-  }
-  annotations.openWorldHint = openWorldHint;
+  const annotations = {
+    ...annotationsForTier(approvalTierForTool(name)),
+    openWorldHint: OPEN_WORLD_HINT_TOOLS.has(name),
+  };
   if (annotations.readOnlyHint === true) return annotations;
   if (IDEMPOTENT_HINT_TOOLS.has(name)) annotations.idempotentHint = true;
   return annotations;
