@@ -1,19 +1,23 @@
 import { Type } from "@sinclair/typebox";
 import type { ProxmoxClient } from "../proxmox-client.ts";
-import { jsonToolResult, parseTaskUpid, validateToolArgs } from "./_util.ts";
+import { jsonToolResult, parseTaskUpid, ToolInputError, validateToolArgs } from "./_util.ts";
 import type { ClientFactory } from "./_util.ts";
 import { assertDestructive, assertEnvFlag } from "../gates.ts";
 import type { PoolMember } from "./proxmox_list_pool_resources.ts";
 
+// Cleanup deletes with purge, so its scope is fixed to the smoke pool and prefix.
+const SMOKE_POOL = "mcp-smoke";
+const SMOKE_PREFIX = "mcp-smoke-";
+
 const Schema = Type.Object(
   {
     pool: Type.Optional(
-      Type.String({ minLength: 1, description: "Pool ID to clean up (default mcp-smoke)." }),
+      Type.String({ minLength: 1, description: `Pool ID to clean up. Only "${SMOKE_POOL}" is accepted (the default).` }),
     ),
     name_prefix: Type.Optional(
       Type.String({
         minLength: 1,
-        description: "Only delete guest names starting with this prefix (default mcp-smoke-).",
+        description: `Only delete guest names starting with this prefix. Must start with "${SMOKE_PREFIX}" (the default).`,
       }),
     ),
     force: Type.Optional(
@@ -111,7 +115,7 @@ export function createProxmoxCleanupSmokeResourcesTool(getClient: ClientFactory)
     name: NAME,
     label: "proxmox: cleanup smoke resources",
     description:
-      "Preview or destroy smoke-test LXC/QEMU resources from a pool when their names match the smoke prefix. Defaults to dry_run:true. Actual deletion requires dry_run:false, confirm:true, destructive:true, and PROXMOX_ENABLE_DESTRUCTIVE=1.",
+      "Preview or destroy smoke-test LXC/QEMU resources in the mcp-smoke pool whose names start with mcp-smoke-. Any other pool or prefix is refused before any request. Defaults to dry_run:true. Actual deletion requires dry_run:false, confirm:true, destructive:true, and PROXMOX_ENABLE_DESTRUCTIVE=1.",
     parameters: Schema,
     execute: async (_id: string, raw: Record<string, unknown>) => {
       const args = validateToolArgs<{
@@ -125,8 +129,15 @@ export function createProxmoxCleanupSmokeResourcesTool(getClient: ClientFactory)
         timeoutSeconds?: number;
         intervalMs?: number;
       }>(Schema, raw, NAME);
-      const pool = args.pool ?? "mcp-smoke";
-      const namePrefix = args.name_prefix ?? "mcp-smoke-";
+      const pool = args.pool ?? SMOKE_POOL;
+      const namePrefix = args.name_prefix ?? SMOKE_PREFIX;
+      // Scope check runs before any request, including the dry-run pool read.
+      if (pool !== SMOKE_POOL) {
+        throw new ToolInputError(`${NAME} cleans up only the "${SMOKE_POOL}" pool, got "${pool}"`);
+      }
+      if (!namePrefix.startsWith(SMOKE_PREFIX)) {
+        throw new ToolInputError(`${NAME} name_prefix must start with "${SMOKE_PREFIX}", got "${namePrefix}"`);
+      }
       const force = args.force === true;
       const dryRun = args.dry_run !== false;
       const wait = args.wait !== false;

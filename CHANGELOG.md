@@ -14,6 +14,8 @@ All notable changes to proxmox-mcp are documented here. The format is based on [
   QEMU VM refuses the Proxmox host key unless `PROXMOX_VM_SSH_KEY` names another key
   or `PROXMOX_VM_SSH_ALLOW_HOST_KEY=1` is set. A guest-agent-reported address that
   matches the Proxmox host or a cluster node fails the call before connecting.
+- `proxmox_cleanup_smoke_resources` accepts only the `mcp-smoke` pool and a name
+  prefix that starts with `mcp-smoke-`. Other values are refused before any request.
 
 ## [0.13.1] - 2026-12-02
 

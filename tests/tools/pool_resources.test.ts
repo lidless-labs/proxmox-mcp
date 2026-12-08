@@ -4,6 +4,7 @@ import { ProxmoxClient } from "../../src/proxmox-client.ts";
 import { createProxmoxCleanupSmokeResourcesTool } from "../../src/tools/proxmox_cleanup_smoke_resources.ts";
 import { createProxmoxListPoolResourcesTool } from "../../src/tools/proxmox_list_pool_resources.ts";
 import { WriteGateError } from "../../src/gates.ts";
+import { ToolInputError } from "../../src/tools/_util.ts";
 
 let fake: FakeProxmox | null = null;
 afterEach(async () => {
@@ -146,5 +147,61 @@ describe("pool resource tools", () => {
     expect(payload.skipped).toBe(3);
     expect(fake.requests.filter((q) => q.method === "DELETE")).toHaveLength(2);
     expect(payload.destroyed.every((d: { wait: { done: boolean } }) => d.wait.done)).toBe(true);
+  });
+
+  describe("smoke scope", () => {
+    const gated = { dry_run: false, confirm: true, destructive: true };
+
+    it.each([
+      ["a non-smoke pool", { pool: "prod" }],
+      ["a pool that only starts with the smoke pool name", { pool: "mcp-smoke-prod" }],
+      ["a pool id that tries path traversal", { pool: "mcp-smoke/../prod" }],
+      ["a differently cased pool", { pool: "MCP-SMOKE" }],
+      ["a pool with trailing whitespace", { pool: "mcp-smoke " }],
+      ["a differently cased prefix", { name_prefix: "MCP-SMOKE-" }],
+      ["a non-smoke name prefix", { name_prefix: "w" }],
+      ["a prefix that is a prefix of the smoke prefix", { name_prefix: "mcp-" }],
+      ["a prefix that only shares the smoke text", { name_prefix: "prod-mcp-smoke-" }],
+    ])("refuses %s before any request, in dry-run and live mode", async (_label, extra) => {
+      fake = await startFakeProxmox([]);
+      vi.stubEnv("PROXMOX_ENABLE_DESTRUCTIVE", "1");
+      const tool = createProxmoxCleanupSmokeResourcesTool(() => mkClient());
+      await expect(tool.execute("test", { ...extra })).rejects.toThrow(ToolInputError);
+      await expect(tool.execute("test", { ...extra, ...gated })).rejects.toThrow(/mcp-smoke/);
+      expect(fake.requests).toHaveLength(0);
+    });
+
+    it("names the allowed pool and prefix in the refusal", async () => {
+      fake = await startFakeProxmox([]);
+      const tool = createProxmoxCleanupSmokeResourcesTool(() => mkClient());
+      await expect(tool.execute("test", { pool: "prod" })).rejects.toThrow(
+        /only the "mcp-smoke" pool/,
+      );
+      await expect(tool.execute("test", { name_prefix: "w" })).rejects.toThrow(
+        /name_prefix must start with "mcp-smoke-"/,
+      );
+    });
+
+    it("still accepts the smoke pool and a narrower smoke prefix", async () => {
+      fake = await startFakeProxmox([
+        {
+          method: "GET",
+          path: "/api2/json/pools/mcp-smoke",
+          status: 200,
+          body: {
+            data: {
+              members: [
+                { type: "lxc", vmid: 102, node: "pve", name: "mcp-smoke-102", status: "stopped" },
+                { type: "qemu", vmid: 202, node: "pve", name: "mcp-smoke-qemu-202", status: "stopped" },
+              ],
+            },
+          },
+        },
+      ]);
+      const tool = createProxmoxCleanupSmokeResourcesTool(() => mkClient());
+      const r = await tool.execute("test", { pool: "mcp-smoke", name_prefix: "mcp-smoke-qemu-" });
+      const payload = JSON.parse(r.content[0].text);
+      expect(payload.targets.map((t: { vmid: number }) => t.vmid)).toEqual([202]);
+    });
   });
 });
