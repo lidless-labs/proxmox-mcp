@@ -16,6 +16,9 @@ on:
       - '.gitignore'
     branches: [master]
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
