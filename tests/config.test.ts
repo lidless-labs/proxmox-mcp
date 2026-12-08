@@ -164,3 +164,30 @@ describe("resolveConfig input validation", () => {
     expect(resolveConfig({ ...base, PROXMOX_REQUEST_TIMEOUT_MS: "" }).requestTimeoutMs).toBe(30000);
   });
 });
+
+describe("resolveConfig SSH hardening options", () => {
+  const base = {
+    PROXMOX_URL: "https://x:8006",
+    PROXMOX_TOKEN_ID: "u@pam!t",
+    PROXMOX_TOKEN_SECRET: "s",
+  };
+
+  it("verifies host keys and refuses the hypervisor key for VMs by default", () => {
+    const { ssh } = resolveConfig(base);
+    expect(ssh.knownHostsPath).toBe("~/.ssh/known_hosts");
+    expect(ssh.insecureHostKey).toBe(false);
+    expect(ssh.allowHostKeyForVm).toBe(false);
+  });
+
+  it("reads the explicit opt-ins", () => {
+    const { ssh } = resolveConfig({
+      ...base,
+      PROXMOX_SSH_KNOWN_HOSTS: "/etc/pve-known-hosts",
+      PROXMOX_SSH_INSECURE_HOSTKEY: "1",
+      PROXMOX_VM_SSH_ALLOW_HOST_KEY: "true",
+    });
+    expect(ssh.knownHostsPath).toBe("/etc/pve-known-hosts");
+    expect(ssh.insecureHostKey).toBe(true);
+    expect(ssh.allowHostKeyForVm).toBe(true);
+  });
+});

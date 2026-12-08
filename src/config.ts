@@ -5,6 +5,12 @@ export interface ProxmoxSshConfig {
   keyPath: string;
   vmUser: string;
   vmKeyPath: string;
+  /** known_hosts file for SSH host key verification (PROXMOX_SSH_KNOWN_HOSTS). */
+  knownHostsPath?: string;
+  /** PROXMOX_SSH_INSECURE_HOSTKEY=1: skip host key verification. */
+  insecureHostKey?: boolean;
+  /** PROXMOX_VM_SSH_ALLOW_HOST_KEY=1: let direct VM SSH reuse the hypervisor key. */
+  allowHostKeyForVm?: boolean;
 }
 
 export interface ProxmoxConfig {
@@ -28,7 +34,7 @@ function isTruthy(value: string | undefined): boolean {
   return ["true", "1", "yes"].includes(value.toLowerCase());
 }
 
-function hostnameFromUrl(url: string): string {
+export function hostnameFromUrl(url: string): string {
   try {
     return new URL(url).hostname;
   } catch {
@@ -93,6 +99,9 @@ export function resolveConfig(env: Record<string, string | undefined>): ProxmoxC
       keyPath: sshKey,
       vmUser: env.PROXMOX_VM_SSH_USER ?? sshUser,
       vmKeyPath: env.PROXMOX_VM_SSH_KEY ?? sshKey,
+      knownHostsPath: env.PROXMOX_SSH_KNOWN_HOSTS || "~/.ssh/known_hosts",
+      insecureHostKey: isTruthy(env.PROXMOX_SSH_INSECURE_HOSTKEY),
+      allowHostKeyForVm: isTruthy(env.PROXMOX_VM_SSH_ALLOW_HOST_KEY),
     },
   };
 }

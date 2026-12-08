@@ -1,12 +1,19 @@
 import { Client } from "ssh2";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
+import { checkHostKey } from "./known-hosts.ts";
+
+export const DEFAULT_KNOWN_HOSTS_PATH = "~/.ssh/known_hosts";
 
 export interface SshHostConfig {
   host: string;
   port: number;
   user: string;
   keyPath: string;
+  /** known_hosts file used to verify the server host key. Default ~/.ssh/known_hosts. */
+  knownHostsPath?: string;
+  /** Skip host key verification (PROXMOX_SSH_INSECURE_HOSTKEY=1). Lab use only. */
+  insecureHostKey?: boolean;
 }
 
 export interface ExecResult {
@@ -25,7 +32,7 @@ export class SshExecError extends Error {
   }
 }
 
-function expandHome(p: string): string {
+export function expandHome(p: string): string {
   if (p.startsWith("~/")) return homedir() + p.slice(1);
   if (p === "~") return homedir();
   return p;
@@ -80,6 +87,7 @@ async function runOverSsh(
     let stdoutBytes = 0;
     let stderrBytes = 0;
     let settled = false;
+    let hostKeyFailure: string | null = null;
 
     const timer = setTimeout(() => {
       if (settled) return;
@@ -125,7 +133,30 @@ async function runOverSsh(
       stderr += chunk.toString("utf8");
     };
 
-    conn.on("error", (err: Error) => fail("connect", err.message));
+    conn.on("error", (err: Error) => fail("connect", hostKeyFailure ?? err.message));
+
+    // Fail closed: the key must match a known_hosts entry before the handshake finishes,
+    // so no command or stdin is sent to an unverified server.
+    const verifyHostKey = (presented: Buffer | string, accept: (ok: boolean) => void): void => {
+      const reject = (reason: string) => {
+        hostKeyFailure = `host key not trusted for ${cfg.host}: ${reason}`;
+        accept(false);
+      };
+      if (!Buffer.isBuffer(presented)) return reject("unexpected host key format");
+      const knownHostsPath = cfg.knownHostsPath ?? DEFAULT_KNOWN_HOSTS_PATH;
+      readFile(expandHome(knownHostsPath)).then(
+        (raw) => {
+          const result = checkHostKey(String(raw), cfg.host, cfg.port, presented);
+          if (result.status === "trusted") return accept(true);
+          if (result.status === "revoked") return reject("the presented key is marked revoked");
+          if (result.status === "changed") {
+            return reject(`the key differs from the one in ${knownHostsPath}`);
+          }
+          reject(`no entry in ${knownHostsPath} (add one, or set PROXMOX_SSH_INSECURE_HOSTKEY=1 to skip verification)`);
+        },
+        (e: NodeJS.ErrnoException) => reject(`cannot read ${knownHostsPath}: ${e.code ?? e.message}`),
+      );
+    };
 
     conn.on("ready", () => {
       conn.exec(remoteCommand, (err, stream) => {
@@ -152,6 +183,7 @@ async function runOverSsh(
       username: cfg.user,
       privateKey: key,
       readyTimeout: timeoutMs,
+      ...(cfg.insecureHostKey ? {} : { hostVerifier: verifyHostKey }),
     });
   });
 }

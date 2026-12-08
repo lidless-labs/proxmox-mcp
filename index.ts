@@ -7,8 +7,7 @@
 import { definePluginEntry, type AnyAgentTool } from "openclaw/plugin-sdk/plugin-entry";
 import { resolveConfig, type ProxmoxConfig } from "./src/config.ts";
 import { ProxmoxClient } from "./src/proxmox-client.ts";
-import { execInLxc, execViaDirectSsh } from "./src/ssh-executor.ts";
-import type { SshExecutor } from "./src/tools/_util.ts";
+import { buildSshWiring } from "./src/ssh-wiring.ts";
 import { registerSecret } from "./src/security.ts";
 import { finalizeToolResult } from "./src/output.ts";
 import { boundErrorMessage } from "./src/errors.ts";
@@ -54,12 +53,7 @@ export default definePluginEntry({
     if (api.registrationMode !== "full") return;
     const cfg = resolveConfig(process.env);
     const getClient = makeFactory(cfg);
-    const hostCfg = { host: cfg.ssh.host, port: cfg.ssh.port, user: cfg.ssh.user, keyPath: cfg.ssh.keyPath };
-    const getSsh = (): SshExecutor => ({
-      execInLxc: (vmid, command, timeoutMs, stdin) => execInLxc(hostCfg, vmid, command, timeoutMs, stdin),
-      execViaDirectSsh: (target, command, timeoutMs, stdin) => execViaDirectSsh(target, command, timeoutMs, stdin),
-    });
-    const vmDefaults = { vmUser: cfg.ssh.vmUser, vmKeyPath: cfg.ssh.vmKeyPath };
+    const { getSsh, vmDefaults } = buildSshWiring(cfg);
     const register = (t: ToolLike) => api.registerTool(withRedactedErrors(t) as unknown as AnyAgentTool);
     // Reads
     register(tools.createProxmoxStatusTool(getClient));
