@@ -208,7 +208,7 @@ npm ci
 
 ### Live smoke testing
 
-The separate source command `npm run smoke:live` requires `PROXMOX_ENABLE_LIVE_SMOKE=1` and Proxmox credentials. Scratch container lifecycle testing also requires `PROXMOX_SMOKE_CREATE=1` and `PROXMOX_ENABLE_DESTRUCTIVE=1`. Use a scoped smoke token and the dedicated `mcp-smoke` pool. [Live smoke script](scripts/live-smoke.ts) · [Smoke token script](scripts/create-smoke-token.sh)
+The separate source command `npm run smoke:live` requires `PROXMOX_ENABLE_LIVE_SMOKE=1` and Proxmox credentials. Scratch container lifecycle testing also requires `PROXMOX_SMOKE_CREATE=1` and `PROXMOX_ENABLE_DESTRUCTIVE=1`. Use a scoped smoke token and the dedicated `mcp-smoke` pool. `proxmox_cleanup_smoke_resources` only cleans that pool, even if `PROXMOX_SMOKE_POOL` points the scripts elsewhere. [Live smoke script](scripts/live-smoke.ts) · [Smoke token script](scripts/create-smoke-token.sh)
 
 ### Publishing
 
