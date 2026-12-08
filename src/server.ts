@@ -4,9 +4,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { resolveConfig, type ProxmoxConfig } from "./config.ts";
 import { ProxmoxClient } from "./proxmox-client.ts";
-import { execInLxc, execViaDirectSsh } from "./ssh-executor.ts";
+import { buildSshWiring } from "./ssh-wiring.ts";
 import { registerProxmoxCredentials, redact } from "./security.ts";
-import type { SshExecutor } from "./tools/_util.ts";
 import * as toolFactories from "./tools/index.ts";
 import { classifyToolError } from "./errors.ts";
 import { finalizeToolResult } from "./output.ts";
@@ -29,17 +28,7 @@ registerProxmoxCredentials(cfg.tokenId, cfg.tokenSecret);
 
 const getClient = () => new ProxmoxClient(cfg, { requestTimeoutMs: cfg.requestTimeoutMs });
 
-const hostCfg = {
-  host: cfg.ssh.host,
-  port: cfg.ssh.port,
-  user: cfg.ssh.user,
-  keyPath: cfg.ssh.keyPath,
-};
-const getSsh = (): SshExecutor => ({
-  execInLxc: (vmid, command, timeoutMs, stdin) => execInLxc(hostCfg, vmid, command, timeoutMs, stdin),
-  execViaDirectSsh: (target, command, timeoutMs, stdin) => execViaDirectSsh(target, command, timeoutMs, stdin),
-});
-const vmDefaults = { vmUser: cfg.ssh.vmUser, vmKeyPath: cfg.ssh.vmKeyPath };
+const { getSsh, vmDefaults } = buildSshWiring(cfg);
 
 const tools = [
   toolFactories.createProxmoxStatusTool(getClient),

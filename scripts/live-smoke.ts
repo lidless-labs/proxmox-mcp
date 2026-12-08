@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { resolveConfig } from "../src/config.ts";
 import { ProxmoxClient } from "../src/proxmox-client.ts";
-import { execInLxc, execViaDirectSsh } from "../src/ssh-executor.ts";
+import { buildSshWiring } from "../src/ssh-wiring.ts";
+import type { VmSshDefaults } from "../src/tools/ssh-target.ts";
 import {
   createProxmoxCloneResourceTool,
   createProxmoxCreateContainerTool,
@@ -130,7 +131,7 @@ async function grantSmokeVmid(vmid: number) {
 async function runSystemdServiceSmoke(
   getClient: () => ProxmoxClient,
   getSsh: () => SshExecutor,
-  vmDefaults: { vmUser: string; vmKeyPath: string },
+  vmDefaults: VmSshDefaults,
 ) {
   const vmid = optionalIntegerEnv("PROXMOX_SMOKE_SYSTEMD_VMID");
   if (!vmid) return false;
@@ -300,7 +301,7 @@ async function runBackupSmoke(getClient: () => ProxmoxClient, vmid: number) {
 async function runSnapshotRollbackSmoke(
   getClient: () => ProxmoxClient,
   getSsh: () => SshExecutor,
-  vmDefaults: { vmUser: string; vmKeyPath: string },
+  vmDefaults: VmSshDefaults,
   vmid: number,
 ) {
   if (process.env.PROXMOX_SMOKE_SNAPSHOT_ROLLBACK !== "1") return false;
@@ -400,12 +401,7 @@ async function main() {
 
   const cfg = resolveConfig(process.env);
   const getClient = () => new ProxmoxClient(cfg, { retryDelayMs: 100, requestTimeoutMs: cfg.requestTimeoutMs });
-  const hostCfg = { host: cfg.ssh.host, port: cfg.ssh.port, user: cfg.ssh.user, keyPath: cfg.ssh.keyPath };
-  const getSsh = (): SshExecutor => ({
-    execInLxc: (vmid, command, timeoutMs, stdin) => execInLxc(hostCfg, vmid, command, timeoutMs, stdin),
-    execViaDirectSsh: (target, command, timeoutMs, stdin) => execViaDirectSsh(target, command, timeoutMs, stdin),
-  });
-  const vmDefaults = { vmUser: cfg.ssh.vmUser, vmKeyPath: cfg.ssh.vmKeyPath };
+  const { getSsh, vmDefaults } = buildSshWiring(cfg);
 
   const storage = parseTool<{ count: number; nodes: unknown[] }>(
     await createProxmoxListStorageTool(getClient).execute("smoke", {}),

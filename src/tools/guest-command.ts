@@ -3,7 +3,13 @@ import type { ExecResult } from "../ssh-executor.ts";
 import { execViaGuestAgent } from "../guest-agent.ts";
 import type { SshExecutor, SshExecutorFactory } from "./_util.ts";
 import { resolveResource } from "./_util.ts";
-import { missingQemuSshHostMessage, qemuSshTarget, resolveQemuSshHost, type VmSshDefaults } from "./ssh-target.ts";
+import {
+  assertVmKeyNotHypervisorKey,
+  missingQemuSshHostMessage,
+  qemuSshTarget,
+  resolveQemuSshHost,
+  type VmSshDefaults,
+} from "./ssh-target.ts";
 
 export type ExecBackend = "ssh" | "guest-agent";
 
@@ -31,7 +37,8 @@ export async function execInQemuGuest(
   if (resolveExecBackend() === "guest-agent") {
     return execViaGuestAgent(client, node, vmid, command, timeoutMs, stdin);
   }
-  const host = await resolveQemuSshHost(client, node, vmid);
+  assertVmKeyNotHypervisorKey(vmid, vmDefaults);
+  const host = await resolveQemuSshHost(client, node, vmid, vmDefaults);
   if (!host) throw new Error(missingQemuSshHostMessage(vmid));
   return ssh.execViaDirectSsh(qemuSshTarget(vmid, host, vmDefaults), command, timeoutMs, stdin);
 }

@@ -1,10 +1,14 @@
 // content-guard: allow private-ipv4 file
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { startFakeProxmox, FakeProxmox } from "../fake-proxmox.ts";
 import { ProxmoxClient } from "../../src/proxmox-client.ts";
 import { createProxmoxExecTool } from "../../src/tools/proxmox_exec.ts";
 import { WriteGateError } from "../../src/gates.ts";
 import type { SshExecutor } from "../../src/tools/_util.ts";
+import type { VmSshDefaults } from "../../src/tools/ssh-target.ts";
 
 let fake: FakeProxmox | null = null;
 afterEach(async () => {
@@ -13,9 +17,10 @@ afterEach(async () => {
   delete process.env.PROXMOX_VM_109_SSH_HOST;
   delete process.env.PROXMOX_VM_109_SSH_USER;
   delete process.env.PROXMOX_VM_109_SSH_KEY;
+  delete process.env.PROXMOX_EXEC_BACKEND;
 });
 
-function makeTool(ssh: SshExecutor) {
+function makeTool(ssh: SshExecutor, defaults: Partial<VmSshDefaults> = {}) {
   return createProxmoxExecTool(
     () =>
       new ProxmoxClient({
@@ -28,6 +33,7 @@ function makeTool(ssh: SshExecutor) {
     {
       vmUser: "ubuntu",
       vmKeyPath: "/keys/vm",
+      ...defaults,
     },
   );
 }
@@ -209,5 +215,177 @@ describe("proxmox_exec", () => {
     const payload = JSON.parse(r.content[0].text);
     expect(payload.exit_code).toBe(1);
     expect(payload.stderr).toBe("no such file\n");
+  });
+
+  describe("guest SSH target hardening", () => {
+    const qemuRoutes = (agentIps: string[], extra: any[] = []) => [
+      {
+        method: "GET",
+        path: "/api2/json/cluster/resources",
+        status: 200,
+        body: { data: [{ vmid: 109, node: "pve", type: "qemu" }] },
+      },
+      {
+        method: "GET",
+        path: "/api2/json/nodes/pve/qemu/109/agent/network-get-interfaces",
+        status: 200,
+        body: {
+          data: {
+            result: [
+              { name: "eth0", "ip-addresses": agentIps.map((ip) => ({ "ip-address-type": "ipv4", "ip-address": ip })) },
+            ],
+          },
+        },
+      },
+      ...extra,
+    ];
+
+    it("fails before any SSH connect when the guest agent reports the configured hypervisor address", async () => {
+      fake = await startFakeProxmox(qemuRoutes(["10.0.0.2"]));
+      const ssh = fakeSsh();
+      await expect(
+        makeTool(ssh, { hypervisorHosts: ["10.0.0.2"] }).execute("t", { vmid: 109, command: "id", confirm: true }),
+      ).rejects.toThrow(/reported 10\.0\.0\.2, which is a hypervisor address.*PROXMOX_VM_109_SSH_HOST/);
+      expect(ssh.execViaDirectSsh).not.toHaveBeenCalled();
+      expect(ssh.directCalls).toHaveLength(0);
+    });
+
+    it("fails when the guest agent reports a cluster node address from /cluster/status", async () => {
+      fake = await startFakeProxmox(
+        qemuRoutes(["10.0.0.2"], [
+          {
+            method: "GET",
+            path: "/api2/json/cluster/status",
+            status: 200,
+            body: { data: [{ type: "node", name: "pve2", ip: "10.0.0.2" }, { type: "cluster", name: "lab" }] },
+          },
+        ]),
+      );
+      const ssh = fakeSsh();
+      await expect(
+        makeTool(ssh, { hypervisorHosts: [] }).execute("t", { vmid: 109, command: "id", confirm: true }),
+      ).rejects.toThrow(/hypervisor address/);
+      expect(ssh.execViaDirectSsh).not.toHaveBeenCalled();
+    });
+
+    it("also refuses when the hypervisor address is only the second one reported", async () => {
+      fake = await startFakeProxmox(qemuRoutes(["10.0.0.5", "10.0.0.2"]));
+      const ssh = fakeSsh();
+      await expect(
+        makeTool(ssh, { hypervisorHosts: ["10.0.0.2"] }).execute("t", { vmid: 109, command: "id", confirm: true }),
+      ).rejects.toThrow(/hypervisor address/);
+      expect(ssh.execViaDirectSsh).not.toHaveBeenCalled();
+    });
+
+    it.each(["10.0.0." + "02", "167772161", "10.2", "0x0a000002", "pve.example.test"])(
+      "ignores a non-dotted-quad agent value (%s) that could still resolve to the hypervisor",
+      async (value) => {
+        fake = await startFakeProxmox(qemuRoutes([value]));
+        const ssh = fakeSsh();
+        await expect(
+          makeTool(ssh, { hypervisorHosts: ["10.0.0.2", "pve.example.test"] }).execute("t", {
+            vmid: 109,
+            command: "id",
+            confirm: true,
+          }),
+        ).rejects.toThrow(/PROXMOX_VM_109_SSH_HOST/);
+        expect(ssh.execViaDirectSsh).not.toHaveBeenCalled();
+      },
+    );
+
+    it("treats a symlink to the hypervisor key as the hypervisor key", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "pmx-key-"));
+      try {
+        const hostKey = join(dir, "host_key");
+        const link = join(dir, "vm_key");
+        writeFileSync(hostKey, "k");
+        symlinkSync(hostKey, link);
+        fake = await startFakeProxmox(qemuRoutes(["10.0.0.5"]));
+        const ssh = fakeSsh();
+        await expect(
+          makeTool(ssh, { vmKeyPath: link, hostKeyPath: hostKey }).execute("t", {
+            vmid: 109,
+            command: "id",
+            confirm: true,
+          }),
+        ).rejects.toThrow(/hypervisor SSH key/);
+        expect(ssh.execViaDirectSsh).not.toHaveBeenCalled();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("still connects to an ordinary agent-reported address when /cluster/status is unavailable", async () => {
+      fake = await startFakeProxmox(qemuRoutes(["10.0.0.5"]));
+      const ssh = fakeSsh();
+      await makeTool(ssh, { hypervisorHosts: ["10.0.0.2"] }).execute("t", { vmid: 109, command: "id", confirm: true });
+      expect(ssh.directCalls[0].target.host).toBe("10.0.0.5");
+    });
+
+    it("refuses direct SSH when the VM key is the hypervisor key and no opt-in is set", async () => {
+      fake = await startFakeProxmox(qemuRoutes(["10.0.0.5"]));
+      const ssh = fakeSsh();
+      await expect(
+        makeTool(ssh, { vmKeyPath: "/keys/host", hostKeyPath: "/keys/./host" }).execute("t", {
+          vmid: 109,
+          command: "id",
+          confirm: true,
+        }),
+      ).rejects.toThrow(/refusing direct SSH to vmid 109 with the hypervisor SSH key.*PROXMOX_VM_SSH_ALLOW_HOST_KEY=1/);
+      expect(ssh.execViaDirectSsh).not.toHaveBeenCalled();
+      // Refused before the guest agent lookup, not just before the connect.
+      expect(fake.requests.filter((r) => r.path.includes("agent/network-get-interfaces"))).toHaveLength(0);
+    });
+
+    it("refuses the hypervisor key even when the VM address is pinned by env", async () => {
+      process.env.PROXMOX_VM_109_SSH_HOST = "192.168.5.10";
+      fake = await startFakeProxmox(qemuRoutes([]));
+      const ssh = fakeSsh();
+      await expect(
+        makeTool(ssh, { vmKeyPath: "/keys/host", hostKeyPath: "/keys/host" }).execute("t", {
+          vmid: 109,
+          command: "id",
+          confirm: true,
+        }),
+      ).rejects.toThrow(/hypervisor SSH key/);
+      expect(ssh.execViaDirectSsh).not.toHaveBeenCalled();
+    });
+
+    it("allows the hypervisor key with the explicit opt-in", async () => {
+      fake = await startFakeProxmox(qemuRoutes(["10.0.0.5"]));
+      const ssh = fakeSsh();
+      await makeTool(ssh, { vmKeyPath: "/keys/host", hostKeyPath: "/keys/host", allowHostKeyForVm: true }).execute(
+        "t",
+        { vmid: 109, command: "id", confirm: true },
+      );
+      expect(ssh.directCalls[0].target.keyPath).toBe("/keys/host");
+    });
+
+    it("allows a per-VM key override that differs from the hypervisor key", async () => {
+      process.env.PROXMOX_VM_109_SSH_KEY = "/keys/per-vm";
+      fake = await startFakeProxmox(qemuRoutes(["10.0.0.5"]));
+      const ssh = fakeSsh();
+      await makeTool(ssh, { vmKeyPath: "/keys/host", hostKeyPath: "/keys/host" }).execute("t", {
+        vmid: 109,
+        command: "id",
+        confirm: true,
+      });
+      expect(ssh.directCalls[0].target.keyPath).toBe("/keys/per-vm");
+    });
+
+    it("does not apply the key check to the guest-agent backend", async () => {
+      process.env.PROXMOX_EXEC_BACKEND = "guest-agent";
+      fake = await startFakeProxmox(qemuRoutes(["10.0.0.5"]));
+      const ssh = fakeSsh();
+      // The guest-agent exec route is not stubbed, so the call fails there, never at the key check.
+      await expect(
+        makeTool(ssh, { vmKeyPath: "/keys/host", hostKeyPath: "/keys/host" }).execute("t", {
+          vmid: 109,
+          command: "id",
+          confirm: true,
+        }),
+      ).rejects.not.toThrow(/hypervisor SSH key/);
+      expect(ssh.execViaDirectSsh).not.toHaveBeenCalled();
+    });
   });
 });

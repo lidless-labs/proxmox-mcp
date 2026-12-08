@@ -6,8 +6,11 @@ import { EventEmitter } from "node:events";
 // reference top-level variables from inside them.  Use vi.hoisted() to
 // declare shared state that is initialised before hoisting runs.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const { lastClient } = vi.hoisted(() => {
-  return { lastClient: { current: null as null | any } };
+const { lastClient, knownHosts } = vi.hoisted(() => {
+  return {
+    lastClient: { current: null as null | any },
+    knownHosts: { text: "", readPaths: [] as string[] },
+  };
 });
 
 class FakeStream extends EventEmitter {
@@ -34,6 +37,15 @@ vi.mock("ssh2", () => {
 // Mock fs to avoid real key file reads.
 vi.mock("node:fs/promises", () => ({
   readFile: vi.fn(async (p: string) => {
+    if (String(p).endsWith("known_hosts") || String(p).includes("kh-")) {
+      knownHosts.readPaths.push(String(p));
+      if (String(p).includes("kh-missing")) {
+        const err = new Error("ENOENT") as Error & { code?: string };
+        err.code = "ENOENT";
+        throw err;
+      }
+      return Buffer.from(knownHosts.text);
+    }
     if (String(p).includes("missing")) {
       const err = new Error("ENOENT") as Error & { code?: string };
       err.code = "ENOENT";
@@ -48,6 +60,8 @@ import { execInLxc, execViaDirectSsh, SshExecError } from "../src/ssh-executor.t
 const HOST_CFG = { host: "192.0.2.10", port: 22, user: "claude", keyPath: "~/.ssh/id_ed25519_proxmox" };
 
 beforeEach(() => {
+  knownHosts.text = "";
+  knownHosts.readPaths.length = 0;
   lastClient.current = null;
   vi.clearAllMocks();
   delete process.env.PROXMOX_SSH_MAX_OUTPUT_BYTES;
@@ -147,6 +161,73 @@ describe("ssh-executor", () => {
       // The API accepts stdin and resolves successfully.
       // Deeper stream.write assertion is deferred to the next task's integration tests.
       expect(true).toBe(true);
+    });
+  });
+
+  describe("host key verification", () => {
+    const BLOB = Buffer.from("presented-host-key-blob");
+    const line = (host: string, blob: Buffer) => `${host} ssh-ed25519 ${blob.toString("base64")}\n`;
+
+    async function startAndGetVerifier(cfg: typeof HOST_CFG & Record<string, unknown>, direct: boolean) {
+      const p = direct ? execViaDirectSsh(cfg, "id", 5000) : execInLxc(cfg, 109, "id", 5000);
+      p.catch(() => {});
+      await vi.waitFor(() => expect(lastClient.current?.connect).toHaveBeenCalled());
+      const opts = lastClient.current.connect.mock.calls[0][0];
+      return { p, opts };
+    }
+    const verify = (opts: any, key: unknown) =>
+      new Promise<boolean>((resolve) => opts.hostVerifier(key, resolve));
+
+    for (const direct of [false, true]) {
+      const label = direct ? "direct VM connection" : "hypervisor connection";
+
+      it(`accepts a key listed in known_hosts (${label})`, async () => {
+        knownHosts.text = line("192.0.2.10", BLOB);
+        const { opts } = await startAndGetVerifier({ ...HOST_CFG, knownHostsPath: "/etc/kh-test" }, direct);
+        expect(await verify(opts, BLOB)).toBe(true);
+        expect(knownHosts.readPaths).toEqual(["/etc/kh-test"]);
+      });
+
+      it(`rejects an unlisted host and surfaces a clear error (${label})`, async () => {
+        const { p, opts } = await startAndGetVerifier({ ...HOST_CFG, knownHostsPath: "/etc/kh-test" }, direct);
+        expect(await verify(opts, BLOB)).toBe(false);
+        lastClient.current.emit("error", new Error("Handshake failed: signature verification failed"));
+        await expect(p).rejects.toThrow(/host key not trusted for 192\.0\.2\.10: no entry in \/etc\/kh-test/);
+      });
+
+      it(`rejects a changed key (${label})`, async () => {
+        knownHosts.text = line("192.0.2.10", Buffer.from("other-key"));
+        const { p, opts } = await startAndGetVerifier({ ...HOST_CFG, knownHostsPath: "/etc/kh-test" }, direct);
+        expect(await verify(opts, BLOB)).toBe(false);
+        lastClient.current.emit("error", new Error("Handshake failed"));
+        await expect(p).rejects.toThrow(/host key not trusted for 192\.0\.2\.10: the key differs/);
+      });
+
+      it(`fails closed when known_hosts cannot be read (${label})`, async () => {
+        const { p, opts } = await startAndGetVerifier({ ...HOST_CFG, knownHostsPath: "/etc/kh-missing" }, direct);
+        expect(await verify(opts, BLOB)).toBe(false);
+        lastClient.current.emit("error", new Error("Handshake failed"));
+        await expect(p).rejects.toThrow(/host key not trusted for 192\.0\.2\.10: cannot read \/etc\/kh-missing/);
+      });
+
+      it(`skips verification only with insecureHostKey (${label})`, async () => {
+        const { opts } = await startAndGetVerifier({ ...HOST_CFG, insecureHostKey: true }, direct);
+        expect(opts.hostVerifier).toBeUndefined();
+      });
+    }
+
+    it("verifies by default with ~/.ssh/known_hosts when no path is configured", async () => {
+      const { opts } = await startAndGetVerifier({ ...HOST_CFG }, true);
+      expect(typeof opts.hostVerifier).toBe("function");
+      await verify(opts, BLOB);
+      expect(knownHosts.readPaths).toHaveLength(1);
+      expect(knownHosts.readPaths[0]).toMatch(/\/\.ssh\/known_hosts$/);
+    });
+
+    it("never opens a command channel after a rejected key", async () => {
+      const { opts } = await startAndGetVerifier({ ...HOST_CFG, knownHostsPath: "/etc/kh-test" }, true);
+      expect(await verify(opts, BLOB)).toBe(false);
+      expect(lastClient.current.exec).not.toHaveBeenCalled();
     });
   });
 });
