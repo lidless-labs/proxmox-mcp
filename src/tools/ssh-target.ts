@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { realpathSync } from "node:fs";
+import { isIP, isIPv4 } from "node:net";
 import { resolve as resolvePath } from "node:path";
 import type { ProxmoxClient } from "../proxmox-client.ts";
 import { expandHome, type SshHostConfig } from "../ssh-executor.ts";
@@ -87,7 +88,9 @@ export async function resolveQemuSshHost(
         const ip = entry["ip-address"];
         if (!ip) continue;
         if (entry["ip-address-type"] !== "ipv4") continue;
-        if (!usableIpv4(ip)) continue;
+        // Only a canonical dotted-quad counts. Forms like zero-padded octets, "167772161" or a
+        // hostname still resolve at connect time, so they could slip past the clash check.
+        if (!isIPv4(ip) || !usableIpv4(ip)) continue;
         reported.push(ip);
       }
     }
@@ -112,8 +115,18 @@ export function qemuSshKeyPath(vmid: number, defaults: VmSshDefaults): string {
   return nonEmptyEnv(`PROXMOX_VM_${vmid}_SSH_KEY`) ?? defaults.vmKeyPath;
 }
 
+function canonicalPath(p: string): string {
+  const resolved = resolvePath(expandHome(p));
+  try {
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+// Resolves symlinks when the files exist, so a link to the hypervisor key is caught.
 function samePath(a: string, b: string): boolean {
-  return resolvePath(expandHome(a)) === resolvePath(expandHome(b));
+  return canonicalPath(a) === canonicalPath(b);
 }
 
 /**

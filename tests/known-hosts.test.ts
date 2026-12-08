@@ -58,4 +58,16 @@ describe("checkHostKey", () => {
     expect(checkHostKey(file, "192.0.2.10", 22, KEY_A).status).toBe("revoked");
     expect(checkHostKey(file, "192.0.2.10", 22, KEY_B).status).toBe("changed");
   });
+
+  it("matches hashed entries case-insensitively, as OpenSSH hashes the lowercase name", () => {
+    const salt = Buffer.from("0123456789abcdefghij");
+    const hash = createHmac("sha1", salt).update("pve1.test").digest();
+    const file = `|1|${salt.toString("base64")}|${hash.toString("base64")} ssh-ed25519 ${b64(KEY_A)}\n`;
+    expect(checkHostKey(file, "PVE1.test", 22, KEY_A).status).toBe("trusted");
+  });
+
+  it("skips lines with an unrecognised marker", () => {
+    const file = `@mystery 192.0.2.10 ssh-ed25519 ${b64(KEY_A)}\n`;
+    expect(checkHostKey(file, "192.0.2.10", 22, KEY_A).status).toBe("unknown");
+  });
 });

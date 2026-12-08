@@ -14,7 +14,9 @@ interface KnownHostsEntry {
 
 // OpenSSH writes a non-default port as "[host]:port".
 function hostLabel(host: string, port: number): string {
-  return port === 22 ? host : `[${host}]:${port}`;
+  // OpenSSH lowercases the name before matching or hashing it.
+  const name = host.toLowerCase();
+  return port === 22 ? name : `[${name}]:${port}`;
 }
 
 function wildcardToRegExp(pattern: string): RegExp {
@@ -71,7 +73,8 @@ export function checkHostKey(contents: string, host: string, port: number, prese
   for (const line of contents.split(/\r?\n/)) {
     const entry = parseLine(line);
     if (!entry) continue;
-    if (entry.marker === "@cert-authority") continue;
+    // Only @revoked is understood. @cert-authority and unknown markers are skipped, as OpenSSH does.
+    if (entry.marker !== null && entry.marker !== "@revoked") continue;
     if (!patternListMatches(entry.patterns, label)) continue;
     const same = entry.keyBlob.length === presented.length && timingSafeEqual(entry.keyBlob, presented);
     if (entry.marker === "@revoked") {

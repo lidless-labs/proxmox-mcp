@@ -1,5 +1,8 @@
 // content-guard: allow private-ipv4 file
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { startFakeProxmox, FakeProxmox } from "../fake-proxmox.ts";
 import { ProxmoxClient } from "../../src/proxmox-client.ts";
 import { createProxmoxExecTool } from "../../src/tools/proxmox_exec.ts";
@@ -272,6 +275,44 @@ describe("proxmox_exec", () => {
         makeTool(ssh, { hypervisorHosts: ["10.0.0.2"] }).execute("t", { vmid: 109, command: "id", confirm: true }),
       ).rejects.toThrow(/hypervisor address/);
       expect(ssh.execViaDirectSsh).not.toHaveBeenCalled();
+    });
+
+    it.each(["10.0.0." + "02", "167772161", "10.2", "0x0a000002", "pve.example.test"])(
+      "ignores a non-dotted-quad agent value (%s) that could still resolve to the hypervisor",
+      async (value) => {
+        fake = await startFakeProxmox(qemuRoutes([value]));
+        const ssh = fakeSsh();
+        await expect(
+          makeTool(ssh, { hypervisorHosts: ["10.0.0.2", "pve.example.test"] }).execute("t", {
+            vmid: 109,
+            command: "id",
+            confirm: true,
+          }),
+        ).rejects.toThrow(/PROXMOX_VM_109_SSH_HOST/);
+        expect(ssh.execViaDirectSsh).not.toHaveBeenCalled();
+      },
+    );
+
+    it("treats a symlink to the hypervisor key as the hypervisor key", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "pmx-key-"));
+      try {
+        const hostKey = join(dir, "host_key");
+        const link = join(dir, "vm_key");
+        writeFileSync(hostKey, "k");
+        symlinkSync(hostKey, link);
+        fake = await startFakeProxmox(qemuRoutes(["10.0.0.5"]));
+        const ssh = fakeSsh();
+        await expect(
+          makeTool(ssh, { vmKeyPath: link, hostKeyPath: hostKey }).execute("t", {
+            vmid: 109,
+            command: "id",
+            confirm: true,
+          }),
+        ).rejects.toThrow(/hypervisor SSH key/);
+        expect(ssh.execViaDirectSsh).not.toHaveBeenCalled();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     it("still connects to an ordinary agent-reported address when /cluster/status is unavailable", async () => {
