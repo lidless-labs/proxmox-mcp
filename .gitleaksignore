@@ -1,0 +1,58 @@
+# Synthetic test fixtures only. Each group below is one fixture seen across commits.
+
+# Test-only TLS key for the in-memory fake Proxmox server (tests/fake-proxmox.ts). The file carries a content-guard allow tag and is named fake. Not a real credential.
+01ced889da6d13a5b46968e83dcc3d1ab4f3de82:tests/fixtures/fake-proxmox-key.pem:private-key:2
+f5b4f6d9db86818997f62dac8f98f639343d9a36:tests/fixtures/fake-proxmox-key.pem:private-key:2
+
+# Placeholder guest password constant in the create_container test, used to check that the value is redacted from output. Same line across many commits.
+02a59fab7656c829b315c8089eb5829516fbdd86:tests/tools/create_container.test.ts:generic-api-key:124
+092a2730c5898dcc9790657384c329738a764717:tests/tools/create_container.test.ts:generic-api-key:124
+140677c859d9101b2e4179eba0163c643db28e6f:tests/tools/create_container.test.ts:generic-api-key:124
+1b724f8359f631e046224b92abf7fcf75c9c5de5:tests/tools/create_container.test.ts:generic-api-key:124
+3a826534af8af93723da2251be0e9d485895683e:tests/tools/create_container.test.ts:generic-api-key:124
+3ad7a3070e47cf54cf5a91333b25fc122b136fb1:tests/tools/create_container.test.ts:generic-api-key:124
+43d53b73d667a40d6a27e5f4ede017baeccb0fd5:tests/tools/create_container.test.ts:generic-api-key:124
+4c0e68f23e23de22ffbfe0f32450a20f4f1aaed7:tests/tools/create_container.test.ts:generic-api-key:124
+529246f1cd15f8819b2f2c962026436246e248d7:tests/tools/create_container.test.ts:generic-api-key:124
+6d9678f4929b38f7a48a5f85bce07682bfec3cb5:tests/tools/create_container.test.ts:generic-api-key:124
+81e7aa5a43a71cdb55ecd0d3294466fb0814b6de:tests/tools/create_container.test.ts:generic-api-key:124
+85dc41627a9d93143fbbc3d8b6f2c2b2401a9f36:tests/tools/create_container.test.ts:generic-api-key:124
+8b130edac92b172cc3d415b6ed2e13b15597770a:tests/tools/create_container.test.ts:generic-api-key:124
+92315cdb2cc2403cfdd23df7d6717ead1dd49f95:tests/tools/create_container.test.ts:generic-api-key:124
+99aba339abd94c97ae2146c9b1957c73264ffb71:tests/tools/create_container.test.ts:generic-api-key:124
+b85f27f0544741bf372c0d6f2931c92de5355fa4:tests/tools/create_container.test.ts:generic-api-key:124
+bfb04ea37612ce83916994f38e28bd0d7b0864f2:tests/tools/create_container.test.ts:generic-api-key:124
+c66326d9db7f1c75822760b4ef087e218acd7ea8:tests/tools/create_container.test.ts:generic-api-key:124
+d3da44443993ab161e6209258d655611eca7c544:tests/tools/create_container.test.ts:generic-api-key:124
+de751102def381b1e45bc4795cc0fc477de83275:tests/tools/create_container.test.ts:generic-api-key:124
+deeffd3fa92b914d6b98c04f823d276190813e71:tests/tools/create_container.test.ts:generic-api-key:124
+edc37b19fc16a1582a167f20ef24a7d178429f1c:tests/tools/create_container.test.ts:generic-api-key:124
+edd1f192560aea46ab47703f8d07d741c9682fb3:tests/tools/create_container.test.ts:generic-api-key:124
+
+# Placeholder guest password constant in the create_vm test, used to check that the value is redacted from output. Same line across many commits.
+02a59fab7656c829b315c8089eb5829516fbdd86:tests/tools/create_vm.test.ts:generic-api-key:136
+092a2730c5898dcc9790657384c329738a764717:tests/tools/create_vm.test.ts:generic-api-key:136
+140677c859d9101b2e4179eba0163c643db28e6f:tests/tools/create_vm.test.ts:generic-api-key:136
+1b724f8359f631e046224b92abf7fcf75c9c5de5:tests/tools/create_vm.test.ts:generic-api-key:136
+3a826534af8af93723da2251be0e9d485895683e:tests/tools/create_vm.test.ts:generic-api-key:136
+3ad7a3070e47cf54cf5a91333b25fc122b136fb1:tests/tools/create_vm.test.ts:generic-api-key:136
+43d53b73d667a40d6a27e5f4ede017baeccb0fd5:tests/tools/create_vm.test.ts:generic-api-key:136
+4c0e68f23e23de22ffbfe0f32450a20f4f1aaed7:tests/tools/create_vm.test.ts:generic-api-key:136
+529246f1cd15f8819b2f2c962026436246e248d7:tests/tools/create_vm.test.ts:generic-api-key:136
+6d9678f4929b38f7a48a5f85bce07682bfec3cb5:tests/tools/create_vm.test.ts:generic-api-key:136
+81e7aa5a43a71cdb55ecd0d3294466fb0814b6de:tests/tools/create_vm.test.ts:generic-api-key:136
+85dc41627a9d93143fbbc3d8b6f2c2b2401a9f36:tests/tools/create_vm.test.ts:generic-api-key:136
+8b130edac92b172cc3d415b6ed2e13b15597770a:tests/tools/create_vm.test.ts:generic-api-key:136
+92315cdb2cc2403cfdd23df7d6717ead1dd49f95:tests/tools/create_vm.test.ts:generic-api-key:136
+99aba339abd94c97ae2146c9b1957c73264ffb71:tests/tools/create_vm.test.ts:generic-api-key:136
+b85f27f0544741bf372c0d6f2931c92de5355fa4:tests/tools/create_vm.test.ts:generic-api-key:136
+bfb04ea37612ce83916994f38e28bd0d7b0864f2:tests/tools/create_vm.test.ts:generic-api-key:136
+c66326d9db7f1c75822760b4ef087e218acd7ea8:tests/tools/create_vm.test.ts:generic-api-key:136
+d3da44443993ab161e6209258d655611eca7c544:tests/tools/create_vm.test.ts:generic-api-key:136
+de751102def381b1e45bc4795cc0fc477de83275:tests/tools/create_vm.test.ts:generic-api-key:136
+deeffd3fa92b914d6b98c04f823d276190813e71:tests/tools/create_vm.test.ts:generic-api-key:136
+edc37b19fc16a1582a167f20ef24a7d178429f1c:tests/tools/create_vm.test.ts:generic-api-key:136
+edd1f192560aea46ab47703f8d07d741c9682fb3:tests/tools/create_vm.test.ts:generic-api-key:136
+
+# Placeholder API token secret constant in a mocked-client CLI redaction test (file since removed). Not a real credential.
+dc8aa1e5461b29968bce855e40814787e702e856:tests/cli-default-deps.test.ts:generic-api-key:4
