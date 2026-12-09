@@ -22,16 +22,20 @@ jobs:
       HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
+      # setup-node v4.4.0 only caches when the `cache` input is set, and it is not.
+      # The package-manager-cache input zizmor asks for does not exist in this version.
       - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 # zizmor: ignore[cache-poisoning]
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
-          cache: npm
 
       - name: Update npm
-        run: npm install -g npm@11.21.1
+        # Exact version, needed for trusted publishing; npm ships with the runner's Node.
+        run: npm install -g npm@11.21.1 # zizmor: ignore[adhoc-packages]
 
       - name: Install dependencies
         run: npm ci
